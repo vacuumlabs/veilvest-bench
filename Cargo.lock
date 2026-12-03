@@ -433,7 +433,7 @@ dependencies = [
 [[package]]
 name = "build_utils"
 version = "0.1.0"
-source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.0-rc3#bafd07be0701398f9bc435f73ab05e9a7936c301"
+source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.1#347821138182b9daf09b5a8472ef003d959f51b2"
 dependencies = [
  "anyhow",
  "risc0-binfmt",
@@ -1096,7 +1096,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fee_core"
 version = "0.1.0"
-source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.0-rc3#bafd07be0701398f9bc435f73ab05e9a7936c301"
+source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.1#347821138182b9daf09b5a8472ef003d959f51b2"
 dependencies = [
  "borsh",
  "lee_core",
@@ -1800,7 +1800,7 @@ dependencies = [
 [[package]]
 name = "lee"
 version = "0.1.0"
-source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.0-rc3#bafd07be0701398f9bc435f73ab05e9a7936c301"
+source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.1#347821138182b9daf09b5a8472ef003d959f51b2"
 dependencies = [
  "anyhow",
  "borsh",
@@ -1808,7 +1808,6 @@ dependencies = [
  "hex",
  "k256",
  "lee_core",
- "log",
  "program_loader_core",
  "rand 0.8.7",
  "risc0-binfmt",
@@ -1819,13 +1818,14 @@ dependencies = [
  "serde_with",
  "sha2",
  "thiserror",
+ "tracing",
  "zeroize",
 ]
 
 [[package]]
 name = "lee_core"
 version = "0.1.0"
-source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.0-rc3#bafd07be0701398f9bc435f73ab05e9a7936c301"
+source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.1#347821138182b9daf09b5a8472ef003d959f51b2"
 dependencies = [
  "base58",
  "borsh",
@@ -2223,7 +2223,7 @@ dependencies = [
 [[package]]
 name = "program_loader_core"
 version = "0.1.0"
-source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.0-rc3#bafd07be0701398f9bc435f73ab05e9a7936c301"
+source = "git+https://github.com/logos-blockchain/logos-execution-zone.git?tag=v0.4.1#347821138182b9daf09b5a8472ef003d959f51b2"
 dependencies = [
  "borsh",
  "lee_core",
@@ -2579,9 +2579,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-binfmt"
-version = "3.0.4"
+version = "3.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1883f0c5d19b865f395209a137dcb29e56dc49951424967b8d0114c129f46e77"
+checksum = "6b93e36f8e78ea163b0f69c84a2f858ba1c1be27676c2f8c44fda463cac353d1"
 dependencies = [
  "anyhow",
  "borsh",
@@ -2601,9 +2601,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-build"
-version = "3.0.5"
+version = "3.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f89937fa1c424b188cc4cabf65335736eca9c1e3df79c127f48636f55682f3a4"
+checksum = "8d273f3c964b1f350b880ec22bf279a1a48e8d40aa8135c3ad15db714bc0ea84"
 dependencies = [
  "anyhow",
  "cargo_metadata",
@@ -2625,9 +2625,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-keccak"
-version = "4.0.5"
+version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5f543c60287fece797a5da4209384ab1bfebd9644fcfe591e11b1aa85f1a02f8"
+checksum = "1b7eacd7699646e47b0f4563304feb13ac5e4ea7ba9e48cf5f950328ded10035"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2641,13 +2641,12 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-recursion"
-version = "4.0.5"
+version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40dd640122abcc67d4d4e4f055c68cbc3ad2efb8589c65c2b23d354632971b60"
+checksum = "7669f85fd71e871d4de56bdd5964e951132b4e0be39846982fd8517ee66678a9"
 dependencies = [
  "anyhow",
  "bytemuck",
- "hex",
  "metal",
  "risc0-core",
  "risc0-zkp",
@@ -2656,9 +2655,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-circuit-rv32im"
-version = "4.0.4"
+version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "61676419814a818fdb5e10066b13c5488b3f54aa9668794bd06c99bc91bff1f2"
+checksum = "22ba1052a54888200a31d104e1c560ef6d95965ab8eb801cfa3a3e534b90dca7"
 dependencies = [
  "anyhow",
  "bit-vec",
@@ -2684,9 +2683,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-groth16"
-version = "3.0.4"
+version = "3.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc57e76bb87193d154ac5ee6ee352fbd7edabddab36f02a81f40a048e5ca14f9"
+checksum = "386b24397b788d034a4c77d8be2f53eb897e663848437ed13e23c43b8a3c8370"
 dependencies = [
  "anyhow",
  "ark-bn254",
@@ -2705,9 +2704,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-zkos-v1compat"
-version = "2.2.2"
+version = "2.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8bd70cb45b5d37d025f25663b87c6b9dc9df7f413ee2068531a57f50b0eb95db"
+checksum = "b8b0b598ba7946354b10ca5c56e382de801e6c7fce9fccad0396ec436bc5072b"
 dependencies = [
  "include_bytes_aligned",
  "no_std_strings",
@@ -2716,9 +2715,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-zkp"
-version = "3.0.5"
+version = "3.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21c0c921e5e2d44197940d387a45e29c6165e318b5a168fdfdbd50f50ba03678"
+checksum = "34b077406ce8fcf21a28052958936aa8c8653cd7b00df59a62574811e39bd3ce"
 dependencies = [
  "anyhow",
  "blake2",
@@ -2741,9 +2740,9 @@ dependencies = [
 
 [[package]]
 name = "risc0-zkvm"
-version = "3.0.5"
+version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22b7eafb5d85be59cbd9da83f662cf47d834f1b836e14f675d1530b12c666867"
+checksum = "e204f853cb4e40174b1c1fb697cbc79fbd443595311e2d68c33a6a7be7ba6351"
 dependencies = [
  "anyhow",
  "bincode",
@@ -3177,7 +3176,7 @@ dependencies = [
 [[package]]
 name = "spel-attrs"
 version = "0.7.0"
-source = "git+https://github.com/logos-co/spel.git?rev=d7444f84cabee3371aca3bdee8ebc4c2fc45ebde#d7444f84cabee3371aca3bdee8ebc4c2fc45ebde"
+source = "git+https://github.com/logos-co/spel.git?rev=04da7da2a08ce45bab9a5ad2b5cf905ddf81e328#04da7da2a08ce45bab9a5ad2b5cf905ddf81e328"
 
 [[package]]
 name = "spin"
@@ -3398,7 +3397,6 @@ checksum = "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20"
 [[package]]
 name = "token-methods"
 version = "0.1.0"
-source = "git+https://github.com/logos-blockchain/lez-programs.git?rev=3f04cc37ec5f90358e606b0fe7d28baa6b1dbd7e#3f04cc37ec5f90358e606b0fe7d28baa6b1dbd7e"
 dependencies = [
  "risc0-build",
  "risc0-zkvm",
@@ -3408,13 +3406,21 @@ dependencies = [
 [[package]]
 name = "token_core"
 version = "0.1.0"
-source = "git+https://github.com/logos-blockchain/lez-programs.git?rev=3f04cc37ec5f90358e606b0fe7d28baa6b1dbd7e#3f04cc37ec5f90358e606b0fe7d28baa6b1dbd7e"
 dependencies = [
  "borsh",
  "lee_core",
  "risc0-zkvm",
  "serde",
  "spel-attrs",
+]
+
+[[package]]
+name = "token_program"
+version = "0.1.0"
+dependencies = [
+ "borsh",
+ "lee_core",
+ "token_core",
 ]
 
 [[package]]
@@ -3726,7 +3732,9 @@ dependencies = [
  "fee_core",
  "lee",
  "lee_core",
+ "program_loader_core",
  "proptest",
+ "risc0-binfmt",
  "token-methods",
  "token_core",
  "vesting-methods",

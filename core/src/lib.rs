@@ -9,9 +9,10 @@ use lee_core::account::AccountId;
 
 pub use accrual::Shape;
 
-/// The token program every escrow lives in. Fixed here, so a schedule cannot name a look-alike.
-/// In this bench it is the address the test chain deploys the 0.4 token port at.
-pub const TOKEN_PROGRAM: AccountId = AccountId::new([0xa2; 32]);
+/// The token program every escrow lives in. Fixed at build time, so a schedule cannot name a
+/// look-alike: the address the tests deploy it at, or `VEILVEST_TOKEN_PROGRAM` (see `build.rs`).
+pub const TOKEN_PROGRAM: AccountId =
+    AccountId::new(include!(concat!(env!("OUT_DIR"), "/token_program.rs")));
 
 /// Unix milliseconds, as LEZ block timestamps. Defined here so that the IDL generator resolves it.
 pub type Timestamp = u64;

@@ -29,10 +29,10 @@ WINDOW = ".try_timestamp_window(until.saturating_sub(MAX_CANCEL_LEAD)..until)\n 
 
 # name, file, text, replacement, which occurrence
 FAULTS = [
-    ("a person need not authorise", PROGRAM, short("input.is_authorized", "NOT_AUTHORIZED"), "", 1),
+    ("a person need not authorise", PROGRAM, short("input.is_authorized()", "NOT_AUTHORIZED"), "", 1),
     ("a schedule obeys another program", PROGRAM, "input.from_own_program()", "input.from.is_some()", 1),
-    ("a schedule is written without its seed", PROGRAM, "input.is_authorized && input.pre_state.is_empty()", "input.pre_state.is_empty()", 1),
-    ("a schedule is written over another", PROGRAM, "input.is_authorized && input.pre_state.is_empty()", "input.is_authorized", 1),
+    ("a schedule is written without its seed", PROGRAM, "input.is_authorized() && input.pre_state.is_empty()", "input.pre_state.is_empty()", 1),
+    ("a schedule is written over another", PROGRAM, "input.is_authorized() && input.pre_state.is_empty()", "input.is_authorized()", 1),
     ("the creator may act under another address", PROGRAM, short("sender == creator", "NOT_CREATOR"), "", 1),
     ("anyone claims", PROGRAM, BENEFICIARY, "", 1),
     ("anyone transfers a position", PROGRAM, BENEFICIARY, "", 2),
@@ -68,6 +68,8 @@ FAULTS = [
     ("no limit on tranches", ACCRUAL, "&& tranches.len() <= MAX_TRANCHES", "", 1),
     ("a refund is not paid", PROGRAM, "if refunded == 0 {", "if true {", 1),
     ("a refund to the beneficiary", PROGRAM, "pay(input, &schedule, schedule.source, refunded)", "pay(input, &schedule, schedule.beneficiary, refunded)", 1),
+    ("a claim opens the holding without its grant", PROGRAM, ".with_lent_grant(input)", "", 1),
+    ("the funding goes without the source's grant", PROGRAM, ".with_lent_grant(input)", "", 2),
     ("an escrow one token short", PROGRAM, "                amount: total,\n", "                amount: total - 1,\n", 1),
     ("every batch pays from the first escrow", PROGRAM, "seeds::escrow(schedule.creator, schedule.batch)", "seeds::escrow(schedule.creator, 0)", 1),
     ("addresses ignore the creator", SEEDS, "bytes[32..64].copy_from_slice(creator.as_ref());", "let _ = creator;", 1),

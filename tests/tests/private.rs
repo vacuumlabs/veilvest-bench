@@ -7,11 +7,13 @@ use lee::{
     error::LeeError,
     privacy_preserving_transaction::{
         circuit::{execute_and_prove, ProgramCatalog, Simulation},
-        Message as PrivateMessage, WitnessSet,
+        Message as PrivateMessage,
     },
     program::Program,
-    test_utils::{init_witness, no_seal, update_witness, TestPrivateKeys},
-    PrivacyPreservingTransaction, PrivateKey, ValidatedStateDiff,
+    test_utils::{
+        init_witness, no_seal, privacy_witness_for, signed_by, update_witness, TestPrivateKeys,
+    },
+    PrivacyPreservingTransaction, ValidatedStateDiff,
 };
 use lee_core::{
     account::{Account, AccountId, Actor},
@@ -74,7 +76,7 @@ impl Wallet {
                     let (_, state) = EncryptionScheme::decrypt(
                         &action.encrypted_post_state.ciphertext,
                         &secret,
-                        &action.nullifier,
+                        &action.commitment,
                     )?;
                     commitments
                         .contains(&Commitment::new(&self.id(), &state))
@@ -86,7 +88,7 @@ impl Wallet {
 }
 
 struct Claim<'a> {
-    who: &'a PrivateKey,
+    who: &'a TestSigner,
     wallet: &'a Wallet,
     factor: [u8; 32],
     schedule: AccountId,
@@ -137,9 +139,13 @@ fn prove(chain: &Chain, claim: &Claim<'_>) -> Result<PrivacyPreservingTransactio
                 .expect("the current note is committed"),
         ),
     };
-    if !claim.open {
+    if claim.open {
+        // Opening the holding needs the account's grant over its token actor.
+        witness.signer_programs = BTreeSet::from([TOKEN_PROGRAM]);
+    } else {
         // Receiving needs no authorization by the private account.
         witness.kind = WitnessKind::Regular(RegularKey::Nullifying(claim.wallet.keys.nsk()));
+        witness.signer_programs = BTreeSet::new();
     }
     witness.address_openings = BTreeSet::from([claim.factor]);
 
@@ -147,6 +153,12 @@ fn prove(chain: &Chain, claim: &Claim<'_>) -> Result<PrivacyPreservingTransactio
     let mut public = act_declared(beneficiary, claim.schedule, &[claim.escrow]);
     if claim.open {
         public.push(token(claim.definition));
+    }
+    let mut public_context =
+        PublicExecutionContext::new(signed_by(public.clone(), [beneficiary]), [beneficiary]);
+    if claim.open {
+        // The public root holds that grant under the address the claim pays.
+        public_context.private_signers = BTreeSet::from([token(alias)]);
     }
     let message = Message::Claim {
         schedule: claim.schedule,
@@ -164,7 +176,7 @@ fn prove(chain: &Chain, claim: &Claim<'_>) -> Result<PrivacyPreservingTransactio
             }),
             claims: Vec::new(),
             fee: None,
-            public_context: PublicExecutionContext::new(public.clone(), [beneficiary]),
+            public_context,
             private_witnesses: vec![witness],
             dummy_inputs: Vec::new(),
             ciphertext_padding: None,
@@ -183,7 +195,7 @@ fn prove(chain: &Chain, claim: &Claim<'_>) -> Result<PrivacyPreservingTransactio
     )]
     .into();
     let message = PrivateMessage::from_circuit_output(nonces, output);
-    let witnesses = WitnessSet::for_message(&message, proof, &[claim.who]);
+    let witnesses = privacy_witness_for(&message, proof, &[claim.who]);
     Ok(PrivacyPreservingTransaction::new(message, witnesses))
 }
 
@@ -235,7 +247,7 @@ fn setup() -> Setup {
 impl Setup {
     fn claim<'a>(
         &'a self,
-        who: &'a PrivateKey,
+        who: &'a TestSigner,
         wallet: &'a Wallet,
         factor: u8,
         schedule: AccountId,
@@ -315,7 +327,7 @@ fn later_claims_reach_the_same_account_at_unrelated_addresses() {
 }
 
 fn tx_declares(tx: &PrivacyPreservingTransaction, actor: Actor) -> bool {
-    tx.message().public_context.actors.contains(&actor)
+    tx.message().public_context.actors.contains_key(&actor)
 }
 
 /// Proofs made against one escrow settle in any order, with other claims in between.
@@ -364,11 +376,11 @@ fn a_cancel_while_proving_does_not_stop_the_claim() {
 fn sign_again(
     chain: &Chain,
     tx: &PrivacyPreservingTransaction,
-    who: &PrivateKey,
+    who: &TestSigner,
 ) -> PrivacyPreservingTransaction {
     let mut message = tx.message().clone();
     message.nonces = [(id(who), chain.state.get_account_by_id(id(who)).nonce)].into();
-    let witnesses = WitnessSet::for_message(&message, tx.witness_set().proof().clone(), &[who]);
+    let witnesses = privacy_witness_for(&message, tx.witness_set().proof().clone(), &[who]);
     PrivacyPreservingTransaction::new(message, witnesses)
 }
 
@@ -465,7 +477,7 @@ fn a_proof_is_bound_to_its_amount_and_destination() {
             message: borsh::to_vec(&message).expect("encodes"),
         });
         let witnesses =
-            WitnessSet::for_message(&altered, tx.witness_set().proof().clone(), &[&s.people.bob]);
+            privacy_witness_for(&altered, tx.witness_set().proof().clone(), &[&s.people.bob]);
         let mut chain = s.chain.clone();
         let altered = PrivacyPreservingTransaction::new(altered, witnesses);
         let result = settle(&mut chain, &altered);
@@ -514,6 +526,7 @@ fn a_private_creator_under_a_one_time_address_is_refused() {
         let mut factor = 0u8;
         let mut witness = init_witness(&wallet.keys);
         witness.kind = WitnessKind::Regular(RegularKey::Authorized(wallet.keys.ask));
+        witness.signer_programs = BTreeSet::from([VESTING]);
         let (output, proof) = execute_and_prove(
             ProvingInput {
                 root: TransactionEntry::Sync(RootCall {
@@ -522,7 +535,10 @@ fn a_private_creator_under_a_one_time_address_is_refused() {
                 }),
                 claims: Vec::new(),
                 fee: None,
-                public_context: PublicExecutionContext::new(public.clone(), [source]),
+                public_context: PublicExecutionContext::new(
+                    signed_by(public.clone(), [source]),
+                    [source],
+                ),
                 private_witnesses: vec![witness],
                 dummy_inputs: Vec::new(),
                 ciphertext_padding: None,
@@ -543,7 +559,7 @@ fn a_private_creator_under_a_one_time_address_is_refused() {
         )?;
         let nonces = [(source, chain.state.get_account_by_id(source).nonce)].into();
         let message = PrivateMessage::from_circuit_output(nonces, output);
-        let witnesses = WitnessSet::for_message(&message, proof, &[&people.source]);
+        let witnesses = privacy_witness_for(&message, proof, &[&people.source]);
         settle(
             &mut chain,
             &PrivacyPreservingTransaction::new(message, witnesses),

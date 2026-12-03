@@ -3,11 +3,13 @@
 use std::borrow::Cow;
 
 use borsh::BorshSerialize;
+pub use lee::test_utils::TestSigner;
 use lee::{
     error::LeeError,
     program::Program,
-    public_transaction::{Message as TxMessage, WitnessSet},
-    PrivateKey, PublicKey, PublicTransaction, V03State, ValidatedStateDiff,
+    public_transaction::Message as TxMessage,
+    test_utils::{signed_by, witness_for},
+    PublicTransaction, V03State, ValidatedStateDiff,
 };
 use lee_core::{
     account::{AccountId, Actor},
@@ -24,12 +26,13 @@ pub const VESTING: AccountId = AccountId::new([0xa1; 32]);
 pub const START: Timestamp = 1_000_000;
 pub const END: Timestamp = 2_000_000;
 
-pub fn key(byte: u8) -> PrivateKey {
-    PrivateKey::try_new([byte; 32]).expect("a valid test key")
+/// A public account's signing key; `byte` picks it.
+pub const fn key(byte: u8) -> TestSigner {
+    TestSigner::new(byte)
 }
 
-pub fn id(key: &PrivateKey) -> AccountId {
-    AccountId::from(&PublicKey::new_from_private_key(key))
+pub fn id(key: &TestSigner) -> AccountId {
+    key.account_id()
 }
 
 pub fn vesting(account: AccountId) -> Actor {
@@ -68,12 +71,12 @@ pub struct Chain {
 
 /// The people of the tests. The creator funds from a separate holding account.
 pub struct People {
-    pub definition: PrivateKey,
-    pub creator: PrivateKey,
-    pub source: PrivateKey,
-    pub bob: PrivateKey,
-    pub carol: PrivateKey,
-    pub other: PrivateKey,
+    pub definition: TestSigner,
+    pub creator: TestSigner,
+    pub source: TestSigner,
+    pub bob: TestSigner,
+    pub carol: TestSigner,
+    pub other: TestSigner,
 }
 
 pub fn people() -> People {
@@ -95,14 +98,17 @@ impl Default for Chain {
 
 impl Chain {
     pub fn new() -> Self {
-        let state = V03State::new().with_named_programs([
+        // Each at a fixed address, as a loader deploy to a chosen header would.
+        let state = V03State::new().with_programs_at([
             (
                 VESTING,
                 Program::new(Cow::Borrowed(vesting_methods::VESTING_ELF)).expect("vesting loads"),
+                true,
             ),
             (
                 TOKEN_PROGRAM,
                 Program::new(Cow::Borrowed(token_methods::TOKEN_ELF)).expect("token loads"),
+                true,
             ),
         ]);
         Self {
@@ -119,7 +125,7 @@ impl Chain {
         chain
     }
 
-    pub fn define(&mut self, definition: &PrivateKey, holder: &PrivateKey, supply: u128) {
+    pub fn define(&mut self, definition: &TestSigner, holder: &TestSigner, supply: u128) {
         self.submit(
             token(id(definition)),
             &[token(id(definition)), token(id(holder))],
@@ -134,7 +140,7 @@ impl Chain {
         .expect("the token is created");
     }
 
-    pub fn open(&mut self, holder: &PrivateKey, definition: AccountId) {
+    pub fn open(&mut self, holder: &TestSigner, definition: AccountId) {
         self.submit(
             token(id(holder)),
             &[token(id(holder)), token(definition)],
@@ -148,16 +154,19 @@ impl Chain {
         &self,
         root: Actor,
         declared: &[Actor],
-        signers: &[&PrivateKey],
+        signers: &[&TestSigner],
         message: &impl BorshSerialize,
     ) -> PublicTransaction {
         let nonces = signers
             .iter()
             .map(|key| (id(key), self.state.get_account_by_id(id(key)).nonce))
             .collect();
-        let tx = TxMessage::try_new(root, declared.iter().copied(), nonces, message)
-            .expect("the message encodes");
-        let witness = WitnessSet::for_message(&tx, signers);
+        // Each declared actor of a signer's account is a signer actor: the root call holds its
+        // grant.
+        let declared = signed_by(declared.iter().copied(), signers.iter().map(|key| id(key)));
+        let tx =
+            TxMessage::try_new(root, declared, nonces, message).expect("the message encodes");
+        let witness = witness_for(&tx, signers);
         PublicTransaction::new(tx, witness)
     }
 
@@ -165,7 +174,7 @@ impl Chain {
         &mut self,
         root: Actor,
         declared: &[Actor],
-        signers: &[&PrivateKey],
+        signers: &[&TestSigner],
         message: &impl BorshSerialize,
     ) -> Result<Vec<TransactionEvent>, LeeError> {
         let tx = self.transaction(root, declared, signers, message);
@@ -241,7 +250,7 @@ impl Chain {
 
     pub fn act(
         &mut self,
-        who: &PrivateKey,
+        who: &TestSigner,
         schedule: AccountId,
         tokens: &[AccountId],
         message: &Message,
@@ -252,7 +261,7 @@ impl Chain {
 
     pub fn claim(
         &mut self,
-        who: &PrivateKey,
+        who: &TestSigner,
         schedule: AccountId,
         escrow: AccountId,
         amount: u128,
@@ -275,7 +284,7 @@ impl Chain {
 
     pub fn cancel(
         &mut self,
-        who: &PrivateKey,
+        who: &TestSigner,
         schedule: AccountId,
         escrow: AccountId,
         refund_to: AccountId,

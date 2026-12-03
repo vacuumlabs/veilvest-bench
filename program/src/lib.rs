@@ -33,7 +33,7 @@ pub fn handle_message(input: &ReceiveInput) -> Response {
 // ---- at a person's own vesting actor ----
 
 fn on_person(input: &ReceiveInput, message: Message) -> Response {
-    assert!(input.is_authorized, "{}", error::NOT_AUTHORIZED);
+    assert!(input.is_authorized(), "{}", error::NOT_AUTHORIZED);
     match message {
         Message::CreateBatch {
             token,
@@ -47,11 +47,13 @@ fn on_person(input: &ReceiveInput, message: Message) -> Response {
             to,
             open_holding,
         } => {
+            // Opening the holding needs its grant, which the transaction gives this actor.
             let open = open_holding.map(|definition| {
                 SyncMessage::new(
                     token(to),
                     &token_core::Message::InitializeHolding { definition },
                 )
+                .with_lent_grant(input)
             });
             let response = open
                 .into_iter()
@@ -115,12 +117,16 @@ fn create_batch(
             )
             .with_pda_seeds([seed]),
         )
-        .send_sync(
-            token(source),
-            &token_core::Message::Transfer {
-                to: escrow,
-                amount: total,
-            },
+        // The source's grant, which the transaction gives this actor, authorises the funding.
+        .send(
+            SyncMessage::new(
+                token(source),
+                &token_core::Message::Transfer {
+                    to: escrow,
+                    amount: total,
+                },
+            )
+            .with_lent_grant(input),
         );
     schedules
         .into_iter()
@@ -306,7 +312,7 @@ fn init(
     spec: ScheduleSpec,
 ) -> Response {
     assert!(
-        input.is_authorized && input.pre_state.is_empty(),
+        input.is_authorized() && input.pre_state.is_empty(),
         "{}",
         error::UNEXPECTED
     );

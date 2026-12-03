@@ -15,7 +15,7 @@ code for every malformed schedule, and no audit.
   time. When the beneficiary's own transaction moves the nonce, the same proof is signed again.
 - **No clock is read.** A claim states the time it is computed for and a cancel the time it splits
   at. The transaction's validity window holds both to the block's time.
-- **One escrow per batch.** Up to 434 linear schedules fit in one transaction of 10M gas.
+- **One escrow per batch.** Up to 397 linear schedules fit in one transaction of 10M gas.
 
 ## Results
 
@@ -38,6 +38,7 @@ counts on another machine may differ slightly.
 | `program` | The handlers, on LEZ's actor interface |
 | `methods` | The RISC Zero guest |
 | `tests` | The vesting and token guests on a LEZ `V03State` |
+| `vendor/token` | LEZ's token program from `lez-programs`, with only its LEZ pin changed (below) |
 | `faults.py` | Puts each fault into a copy of the bench and runs the tests |
 
 The tests use LEZ's own public execution, privacy circuit and settlement. They have no sequencer, no
@@ -45,14 +46,13 @@ network and no fees.
 
 ## Running it
 
-Needs Rust 1.94 and RISC Zero 3.0.5 (`rzup install r0vm 3.0.5` and `rzup install rust`). That RISC
-Zero version has been yanked from crates.io; the committed lockfiles still resolve it.
+Needs Rust 1.94 and RISC Zero 3.1.0 (`rzup install r0vm 3.1.0` and `rzup install rust`).
 
 ```
 # every test; the privacy circuit runs, its receipt is not a real proof
 RISC0_DEV_MODE=1 cargo test
 
-# cycles and the largest batches, about 11 minutes
+# cycles and the largest batches, about 12 minutes
 RISC0_DEV_MODE=1 cargo test -q -p vesting_tests --test gas -- --ignored --nocapture --test-threads 1
 
 # two real proofs, about 8 minutes and 9.2 GiB of memory on the machine in results/real-proofs.txt
@@ -66,14 +66,24 @@ python3 faults.py <work directory> > results/faults.txt
 
 | Dependency | Version |
 |---|---|
-| LEZ | [`v0.4.0-rc3`](https://github.com/logos-blockchain/logos-execution-zone/tree/bafd07be0701398f9bc435f73ab05e9a7936c301) |
-| Token program | [`lez-programs@3f04cc3`](https://github.com/logos-blockchain/lez-programs/tree/3f04cc37ec5f90358e606b0fe7d28baa6b1dbd7e/programs/token) |
-| RISC Zero | 3.0.5 |
-| SPEL, for the IDL only | [`d7444f8`](https://github.com/logos-co/spel/tree/d7444f84cabee3371aca3bdee8ebc4c2fc45ebde) |
+| LEZ | [`v0.4.1`](https://github.com/logos-blockchain/logos-execution-zone/tree/347821138182b9daf09b5a8472ef003d959f51b2) |
+| Token program | [`lez-programs@472ea41`](https://github.com/logos-blockchain/lez-programs/tree/472ea4125ba0950c42c6db399942b960e977e3fd/programs/token), in `vendor/token` |
+| RISC Zero | 3.1.0 |
+| SPEL, for the IDL only | [`v0.8.0`](https://github.com/logos-co/spel/tree/21b8028197cf8e38f404baf74601aa3e967c85ee) |
 
-RISC Zero 3.0.5 is covered by
-[GHSA-g6qg-9j8p-7j87](https://github.com/risc0/risc0/security/advisories/GHSA-g6qg-9j8p-7j87), fixed
-in 3.1.0. The proofs of this bench are measurements and protect nothing.
+The token program's branch pins LEZ v0.4.0-rc6, and two pins of LEZ's core crate cannot be built
+together. `vendor/token` is the program at that commit with its LEZ pin set to v0.4.1, its
+workspace lints dropped and its IDL marker crate pinned in place; the program's interface did not
+change between the two releases.
+
+## Building for a chain
+
+The vesting program accepts escrows of one token program only, whose address it is built with.
+The tests deploy the token program at `a2a2…a2`. For a chain, set the address as 64 hex digits:
+
+```
+VEILVEST_TOKEN_PROGRAM=<hex> cargo build --release -p vesting-methods
+```
 
 ## Licence
 

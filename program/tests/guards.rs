@@ -20,10 +20,11 @@ fn input(
     pre_state: Vec<u8>,
     message: &Internal,
 ) -> ReceiveInput {
+    let receiver = Actor::new(SCHEDULE, PROGRAM);
     ReceiveInput {
-        receiver: Actor::new(SCHEDULE, PROGRAM),
+        receiver,
         from: Some(Actor::new(CREATOR, from)),
-        is_authorized,
+        grants: is_authorized.then_some(receiver).into_iter().collect(),
         pre_state: pre_state.try_into().expect("a small state"),
         message: borsh::to_vec(message).unwrap(),
     }

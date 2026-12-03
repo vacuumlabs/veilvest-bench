@@ -1,6 +1,6 @@
 [workspace]
-members = ["core", "program", "methods", "tests"]
-exclude = ["methods/guest"]
+members = ["core", "program", "methods", "tests", "vendor/token", "vendor/token/core", "vendor/token/methods"]
+exclude = ["methods/guest", "vendor/token/methods/guest"]
 resolver = "2"
 
 [profile.dev]

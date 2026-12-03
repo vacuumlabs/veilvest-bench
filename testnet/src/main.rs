@@ -16,7 +16,7 @@ use serde::Deserialize;
 use vesting_core::{seeds, CreatorState, Message, Schedule, ScheduleSpec, Shape, Timestamp};
 use wallet::{
     account::AccountIdWithPrivacy, cli::CliAccountMention, AccountIdentity, AccountMention,
-    AsyncDelivery, WalletCore, WalletSequencerClient as _,
+    AsyncDelivery, ExecutionFailureKind, WalletCore, WalletSequencerClient as _,
 };
 
 #[derive(Parser)]
@@ -24,6 +24,10 @@ struct Args {
     /// The deployment file: program addresses and binaries.
     #[arg(long, default_value = "deployment.json")]
     deployment: PathBuf,
+    /// Simulates each transaction against the chain's state and prints its gas and fee; sends
+    /// nothing and proves nothing.
+    #[arg(long)]
+    dry_run: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -201,6 +205,7 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     let programs = Programs::load(&args.deployment)?;
     let mut wallet = WalletCore::from_env().context("opening the wallet")?;
+    wallet.set_dry_run(args.dry_run);
     match args.command {
         Command::Token(command) => token(&mut wallet, &programs, command).await,
         Command::Create {
@@ -479,7 +484,7 @@ async fn send(
     private: bool,
 ) -> Result<()> {
     let started = std::time::Instant::now();
-    let (hash, _) = wallet
+    let result = wallet
         .send_tx(
             accounts,
             0,
@@ -488,8 +493,14 @@ async fn send(
             None,
             AsyncDelivery::default(),
         )
-        .await
-        .map_err(|error| anyhow!("{error}"))?;
+        .await;
+    let (hash, _) = match result {
+        Err(ExecutionFailureKind::DryRun(report)) => {
+            print!("{report}");
+            return Ok(());
+        }
+        other => other.map_err(|error| anyhow!("{error}"))?,
+    };
     let sent = started.elapsed();
     println!("sent {hash} after {:.1} s", sent.as_secs_f64());
     let (_, block) = wallet.poll_transaction(hash).await?;

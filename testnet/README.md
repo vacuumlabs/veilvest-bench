@@ -31,6 +31,7 @@ both program binaries, and each deploy's wallet log. A chain reset only needs an
 | Public claim | `$V claim --beneficiary <acct> --schedule <id> --amount all --to <holding> [--open <token>]` |
 | Private claim | `$V claim --beneficiary <acct> --schedule <id> --amount <n> --to <private acct> [--open <token>]` |
 | Cancel | `$V cancel --authority <acct> --schedule <id> [--until now+10m]` |
+| Dry run | `$V --dry-run <command> ...`: simulates against the chain's state and prints gas and fee; sends nothing |
 | Read | `$V show --schedule <id>`, `$V token balance --holding <acct>`, `$V token private-balance --account <acct>` |
 
 A schedules file has one `beneficiary,total,shape,cancelable,transferable` row per schedule; a shape
@@ -101,3 +102,17 @@ on an AMD Ryzen 7 9800X3D (16 threads, WSL2 with 15 GB): 290.6 s and 220.9 s fro
 transaction, 48 s with its defaults (5, 12 s), and gives up while the transaction still lands. The
 run used `"seq_tx_poll_max_blocks": 40` in `wallet_config.json`. Two earlier deploy runs stopped
 this way after writing token segments, which stay unused on the chain.
+
+**Largest batch, simulated.** `--dry-run create` against the testnet's state at blocks 3837–3839,
+one linear schedule per row, nothing sent:
+
+| Schedules | Metered cycles | Wire bytes | Fee at head | Result |
+|---|---|---|---|---|
+| 3 | 163,520 | 1,579 | 1,320,792 | applies (the batch of 3 sent earlier paid 1,321,384) |
+| 100 | 2,585,101 | 20,882 | 20,847,864 | applies |
+| 300 | 7,603,754 | 60,682 | 61,315,488 | applies |
+| 397 | 9,951,290 | 79,985 | 80,250,200 | applies |
+| 398 | 10,000,000 | 80,184 | 80,641,472 | reverts: out of cycles |
+
+397 is also the local limit. Storage stays far below the block's 1,000,000 cap. The batch of 397
+was not sent: it would pay about 80M base units.

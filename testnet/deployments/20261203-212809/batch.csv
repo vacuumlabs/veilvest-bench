@@ -1,0 +1,4 @@
+# beneficiary,total,shape,cancelable,transferable
+vv-bob,600000,linear:now:now+30m,true,false
+vv-carol,300000,cliff:now:now+5m:now+40m,true,false
+vv-bob,100000,linear:now:now+20m,false,false

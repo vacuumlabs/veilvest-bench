@@ -16,13 +16,16 @@ code for every malformed schedule, and no audit.
 - **No clock is read.** A claim states the time it is computed for and a cancel the time it splits
   at. The transaction's validity window holds both to the block's time.
 - **One escrow per batch.** Up to 397 linear schedules fit in one transaction of 10M gas.
+- **It runs on the public LEZ testnet.** Both programs deployed and a batch, a public claim, a cancel
+  and two private claims with real proofs settled there on 2026-12-03
+  ([`testnet/README.md`](testnet/README.md#on-the-public-testnet-2026-12-03)).
 
 ## Results
 
 | File | What it is |
 |---|---|
 | `results/gas.txt` | Cycles and bytes per operation, and the largest batch of each shape |
-| `results/real-proofs.txt` | Two private claims, proven and settled on a desktop CPU: 264 s and 215 s |
+| `results/real-proofs.txt` | Two private claims, proven and settled on a desktop CPU: 283 s and 193 s |
 | `results/faults.txt` | Single faults put into the program, and the tests that each one fails |
 | `results/vesting-idl.json` | The IDL that SPEL's generator produces from `core` |
 
@@ -40,6 +43,7 @@ counts on another machine may differ slightly.
 | `tests` | The vesting and token guests on a LEZ `V03State` |
 | `vendor/token` | LEZ's token program from `lez-programs`, with only its LEZ pin changed (below) |
 | `faults.py` | Puts each fault into a copy of the bench and runs the tests |
+| `testnet` | A deploy script and a demo client for a LEZ chain, and the public testnet run |
 
 The tests use LEZ's own public execution, privacy circuit and settlement. They have no sequencer, no
 network and no fees.
@@ -55,7 +59,8 @@ RISC0_DEV_MODE=1 cargo test
 # cycles and the largest batches, about 12 minutes
 RISC0_DEV_MODE=1 cargo test -q -p vesting_tests --test gas -- --ignored --nocapture --test-threads 1
 
-# two real proofs, about 8 minutes and 9.2 GiB of memory on the machine in results/real-proofs.txt
+# two real proofs, about 8 minutes and 9.2 GiB of memory on the machine in results/real-proofs.txt;
+# needs an r0vm 3.1 (RISC0_SERVER_PATH names it if the default one is another version)
 cargo test -p vesting_tests --test private real_proofs -- --ignored --nocapture
 
 # the faults; the copy in the work directory is kept

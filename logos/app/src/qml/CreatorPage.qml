@@ -21,6 +21,12 @@ Item {
 
     // The CSV the shown preview was made from: Create sends exactly that.
     property string previewedCsv: ""
+    property string previewedCreator: ""
+    property string previewedSource: ""
+    // Create sends exactly what was previewed: same schedules, creator and funding holding.
+    readonly property bool previewIsCurrent: previewedCsv === csvField.text
+        && previewedCreator === selected(creatorBox, publicAccounts)
+        && previewedSource === selected(sourceBox, publicAccounts)
     property var pendingCancel: null
 
     readonly property string exampleCsv:
@@ -165,17 +171,17 @@ Item {
                             enabled: page.sendsEnabled
                             onClicked: {
                                 page.previewedCsv = csvField.text;
-                                page.backend.previewBatch(page.selected(creatorBox, page.publicAccounts),
-                                                          page.selected(sourceBox, page.publicAccounts), csvField.text);
+                                page.previewedCreator = page.selected(creatorBox, page.publicAccounts);
+                                page.previewedSource = page.selected(sourceBox, page.publicAccounts);
+                                page.backend.previewBatch(page.previewedCreator, page.previewedSource, page.previewedCsv);
                             }
                         }
                         Button {
                             text: qsTr("Create batch")
                             enabled: page.sendsEnabled && page.batchPreview !== null && !page.batchPreview.pending
-                                     && !page.batchPreview.error && page.previewedCsv === csvField.text
+                                     && !page.batchPreview.error && page.previewIsCurrent
                             palette.button: theme.accent
-                            onClicked: page.backend.createBatch(page.selected(creatorBox, page.publicAccounts),
-                                                                page.selected(sourceBox, page.publicAccounts), page.previewedCsv)
+                            onClicked: page.backend.createBatch(page.previewedCreator, page.previewedSource, page.previewedCsv)
                         }
                         Text {
                             Layout.fillWidth: true
@@ -187,7 +193,7 @@ Item {
                                 if (!p) return qsTr("Preview runs the batch as a dry run: nothing is sent.");
                                 if (p.pending) return qsTr("Simulating…");
                                 if (p.error) return theme.errorText(p.error);
-                                if (page.previewedCsv !== csvField.text) return qsTr("The schedules changed: preview again.");
+                                if (!page.previewIsCurrent) return qsTr("The batch changed: preview again.");
                                 return qsTr("Batch %1 · %2 schedules · escrow %3 · fee %4 at the current head, applies")
                                     .arg(p.batch).arg(p.schedules.length).arg(theme.shortId(p.escrow)).arg(theme.amount(p.feeAtHead));
                             }

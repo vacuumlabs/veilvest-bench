@@ -13,6 +13,7 @@ Popup {
     property string note: ""
     property string confirmText: qsTr("Confirm")
     property color accent: theme.accent
+    property bool blocked: false           // the preview shows the send would do nothing
     property Style theme: Style {}
     signal confirmed()
 
@@ -101,8 +102,9 @@ Popup {
             }
             Button {
                 text: dialog.confirmText
-                enabled: dialog.previewKind.length === 0
-                         || (dialog.previewMatches && !dialog.previewPending && dialog.previewError.length === 0)
+                enabled: !dialog.blocked
+                         && (dialog.previewKind.length === 0
+                             || (dialog.previewMatches && !dialog.previewPending && dialog.previewError.length === 0))
                 palette.button: dialog.accent
                 onClicked: {
                     // Before closing: closing clears the preview the handler may still read.

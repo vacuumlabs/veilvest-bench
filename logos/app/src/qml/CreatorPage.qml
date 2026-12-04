@@ -285,9 +285,19 @@ Item {
         preview: page.preview
         accent: theme.warning
         confirmText: qsTr("Send cancel")
+        // A schedule that fully vests before the split has nothing to refund: the cancel would
+        // only cost its fee.
+        readonly property bool nothingToRefund: {
+            const p = page.preview;
+            return !!p && p.kind === "cancel" && !p.pending && !p.error && String(p.refund) === "0";
+        }
+        blocked: nothingToRefund
         note: {
             const p = page.preview;
             if (!p || p.kind !== "cancel" || p.pending || p.error) return "";
+            if (nothingToRefund)
+                return qsTr("Nothing would go back: the schedule is fully vested by %1 (ten minutes after the last block), so a cancel would only cost its fee.")
+                    .arg(theme.time(p.until));
             return qsTr("Vesting stops at %1 (ten minutes after the last block). %2 stays vested for the beneficiary; %3 goes back to the funding holding.")
                 .arg(theme.time(p.until)).arg(theme.amount(p.staysVested)).arg(theme.amount(p.refund));
         }

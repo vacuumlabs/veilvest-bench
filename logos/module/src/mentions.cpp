@@ -67,11 +67,12 @@ std::string bytes32ToBase58(const FfiBytes32& bytes) {
         reversed.push_back(kBase58[remainder]);
         if (zero) break;
     }
-    // Leading zero bytes are written as '1' each (the first digit above already covers one).
+    // Each leading zero byte is written as '1'. An all-zero id is only those; the single '1' the
+    // loop above wrote for the number zero is not used.
     size_t leadingZeros = 0;
     while (leadingZeros < 32 && bytes.data[leadingZeros] == 0) ++leadingZeros;
-    std::string out(leadingZeros > 0 ? leadingZeros - 1 : 0, '1');
-    out.append(reversed.rbegin(), reversed.rend());
+    std::string out(leadingZeros, '1');
+    if (leadingZeros < 32) out.append(reversed.rbegin(), reversed.rend());
     return out;
 }
 

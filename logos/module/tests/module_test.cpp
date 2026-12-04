@@ -24,6 +24,7 @@ const std::string TOKEN = "5rhUUW8esPCZaUBVH3MFuGwJGLz2hKut8UcVz255iYhe";
 const std::string NATIVE = "11111111111111111111111111111111";
 const std::string BOB = "Hq5aRZGNAvaP8ARArLjALcuZinMPFv7BTxT3m1QBYUHz";
 const std::string CREATOR = "4GLtzDqoW6JFZwgHzAdjmyZCHFJprhATDuCsjvj3hdKr";
+const std::string BOB_PRIVATE = "73wRVpvqzo3UL3UzgbDLMrs9iCA7PwjBnw95HptxyTUQ";
 const std::string S1 = "2AZKhnTgENAsSFo8HCeTd9G2Yx6aFmJioUk34BqcdhFF";
 const uint64_t NOW = 1796374655933;
 
@@ -45,6 +46,7 @@ void writeDeployment() {
 void setUp(VeilvestModuleImpl& module) {
     mock::reset();
     writeDeployment();
+    setenv("VEILVEST_INCLUSION_WAIT_SECONDS", "0", 1);  // one receipt check, no waiting
     auto& s = mock::state();
     s.programsWithState = {VESTING, TOKEN, NATIVE};
     s.labels["vv-bob"] = {BOB, true};
@@ -187,14 +189,44 @@ LOGOS_TEST(dry_run_reports_without_waiting_and_applies_once) {
     LOGOS_ASSERT_EQ(mock::state().polls, 1);
 }
 
-LOGOS_TEST(not_included_returns_the_transaction_id) {
+LOGOS_TEST(not_included_returns_the_transaction_id_and_what_was_sent) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    mock::state().ffi["veilvest_plan_claim"] = publicClaimPlan();
+    mock::state().included = false;
+    mock::state().rpc["getTransactionReceipt"] = R"({"jsonrpc":"2.0","id":1,"result":null})";
+    const auto result = module.claim("vv-bob", S1, "10000", "", false);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string("not_included"));
+    LOGOS_ASSERT_EQ(result["transactionId"].get<std::string>(), mock::state().txHash);
+    LOGOS_ASSERT_EQ(result["amount"].get<std::string>(), std::string("10000"));
+}
+
+LOGOS_TEST(a_receipt_after_the_wallet_stops_polling_counts_as_included) {
+    // The wallet polls for 48 s with its default config; testnet blocks can take minutes.
     VeilvestModuleImpl module;
     setUp(module);
     mock::state().ffi["veilvest_plan_claim"] = publicClaimPlan();
     mock::state().included = false;
     const auto result = module.claim("vv-bob", S1, "10000", "", false);
-    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string("not_included"));
-    LOGOS_ASSERT_EQ(result["transactionId"].get<std::string>(), mock::state().txHash);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string());
+    LOGOS_ASSERT_EQ(mock::state().polls, 1);
+    LOGOS_ASSERT_TRUE(result["receipt"]["success"].get<bool>());
+    LOGOS_ASSERT_EQ(result["receipt"]["block"].get<uint64_t>(), uint64_t(3933));
+}
+
+LOGOS_TEST(create_batch_csv_labels_name_public_accounts_only) {
+    // A private account as beneficiary would publish its id.
+    VeilvestModuleImpl module;
+    setUp(module);
+    auto& s = mock::state();
+    s.accounts = {{BOB, true}, {CREATOR, true}, {BOB_PRIVATE, false}};
+    s.labels["vv-bob-private"] = {BOB_PRIVATE, false};
+    s.ffi["veilvest_plan_create"] = R"({"status":"error","error":"unknown_beneficiary"})";
+    module.createBatch("vv-creator", "vv-creator", BOB, "vv-bob-private,1000,linear:0:600000,true,false");
+    const json request = json::parse(s.ffiRequests["veilvest_plan_create"].at(0));
+    LOGOS_ASSERT_EQ(request["labels"]["vv-bob"].get<std::string>(), BOB);
+    LOGOS_ASSERT_FALSE(request["labels"].contains("vv-bob-private"));
+    LOGOS_ASSERT_TRUE(s.publicSends.empty());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -203,7 +235,6 @@ LOGOS_TEST(not_included_returns_the_transaction_id) {
 
 namespace {
 
-const std::string BOB_PRIVATE = "73wRVpvqzo3UL3UzgbDLMrs9iCA7PwjBnw95HptxyTUQ";
 const std::string ONE_TIME = "9Mzs6vmxohrL4w7fogj18pnaymQWrnRY7Wuj5aaEPeGN";
 
 // What veilvest_plan_claim answers for a claim of 10000 to a one-time address of vv-bob-private.
@@ -278,6 +309,7 @@ LOGOS_TEST(claim_private_syncs_and_saves_after_success) {
     // Not included: no sync.
     mock::state().callOrder.clear();
     mock::state().included = false;
+    mock::state().rpc["getTransactionReceipt"] = R"({"jsonrpc":"2.0","id":1,"result":null})";
     module.claim("vv-bob", S1, json(10000), "vv-bob-private", false);
     LOGOS_ASSERT_EQ(mock::state().syncs, 1);
 }

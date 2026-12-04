@@ -119,6 +119,17 @@ LOGOS_TEST(base58_encodes_account_ids) {
     LOGOS_ASSERT_EQ(veilvest::bytes32ToBase58(bytes), NATIVE);
 }
 
+LOGOS_TEST(base58_writes_a_1_per_leading_zero_byte) {
+    // Expected values from the standard base58 encoding (the `base58` crate LEZ uses).
+    FfiBytes32 bytes{};
+    for (int i = 1; i < 32; ++i) bytes.data[i] = static_cast<uint8_t>(i);
+    LOGOS_ASSERT_EQ(veilvest::bytes32ToBase58(bytes), std::string("1thX6LZfHDZZKUs92febYZhYRcXddmzfzF2NvTkPNE"));
+    for (int i = 2; i < 32; ++i) bytes.data[i] = 0xff;
+    bytes.data[1] = 0;
+    LOGOS_ASSERT_EQ(veilvest::bytes32ToBase58(bytes), std::string("11tJ93RwaVfE1PEMxd5rpZZuPtLCwbEaDCrNBhAy8Cv"));
+    LOGOS_ASSERT_EQ(veilvest::bytes32ToBase58(FfiBytes32{}), std::string(32, '1'));
+}
+
 LOGOS_TEST(hex_encodes_bytes) {
     FfiBytes32 bytes{};
     LOGOS_ASSERT_TRUE(veilvest::base58ToBytes32(TOKEN, bytes));

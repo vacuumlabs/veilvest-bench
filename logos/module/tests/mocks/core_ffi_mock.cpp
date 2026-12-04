@@ -81,8 +81,18 @@ FfiOperationError wallet_ffi_list_accounts(WalletHandle*, FfiAccountList* out) {
 
 void wallet_ffi_free_account_list(FfiAccountList*) {}
 
-LabelList wallet_ffi_get_all_labels_for_account(WalletHandle*, FfiAccountIdWithPrivacy) {
-    return LabelList{nullptr, 0, FfiOperationError_Success};
+LabelList wallet_ffi_get_all_labels_for_account(WalletHandle*, FfiAccountIdWithPrivacy account) {
+    // The labels of state().labels whose id and privacy match; valid until the next call.
+    static std::vector<std::string> names;
+    static std::vector<const char*> pointers;
+    names.clear();
+    pointers.clear();
+    const std::string id = idOf(account.account_id);
+    for (const auto& [label, entry] : state().labels) {
+        if (entry.first == id && entry.second == !account.is_private) names.push_back(label);
+    }
+    for (const std::string& name : names) pointers.push_back(name.c_str());
+    return LabelList{pointers.data(), pointers.size(), FfiOperationError_Success};
 }
 
 FfiOperationError wallet_ffi_free_label_list(LabelList*) {

@@ -1,8 +1,10 @@
 #include "veilvest_module_impl.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -337,6 +339,32 @@ std::vector<uint8_t> fromHex(const std::string& text) {
     return out;
 }
 
+/// How long a send keeps checking for its receipt after the wallet's own poll gives up. The wallet
+/// polls for (seq_tx_poll_max_blocks - 1) x seq_poll_timeout, 48 s with its default config, while
+/// testnet blocks can take minutes. VEILVEST_INCLUSION_WAIT_SECONDS overrides the ten minutes.
+std::chrono::seconds inclusionWait() {
+    if (const char* value = std::getenv("VEILVEST_INCLUSION_WAIT_SECONDS")) {
+        char* end = nullptr;
+        const unsigned long long seconds = std::strtoull(value, &end, 10);
+        if (end != value && *end == '\0') return std::chrono::seconds(seconds);
+    }
+    return std::chrono::minutes(10);
+}
+
+/// Whether the sequencer has a receipt for the transaction, checking every 5 s until `wait` passes.
+bool receiptAppears(const std::string& sequencer, const std::string& txHash, std::chrono::seconds wait) {
+    const auto deadline = std::chrono::steady_clock::now() + wait;
+    const std::string params = "[\"" + txHash + "\"]";
+    for (;;) {
+        std::string error;
+        if (veilvest::parseReceipt(veilvest::rpcCall(sequencer, "getTransactionReceipt", params), error)) return true;
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) return false;
+        std::this_thread::sleep_for(
+            std::min<std::chrono::steady_clock::duration>(std::chrono::seconds(5), deadline - now));
+    }
+}
+
 /// The receipt of an included transaction, its block and the block's time, over JSON-RPC.
 json fetchReceipt(const std::string& sequencer, const std::string& txHash) {
     const std::string params = "[\"" + txHash + "\"]";
@@ -421,9 +449,11 @@ LogosMap VeilvestModuleImpl::sendPlan(const json& plan, const Deployment& d, Log
     }
     result["dryRun"] = false;
     result["transactionId"] = sent.txHash;
-    if (!m_session->waitIncluded(sent.txHash)) {
-        LogosMap pending = publicError("not_included");
-        pending["transactionId"] = sent.txHash;
+    if (!m_session->waitIncluded(sent.txHash) && !receiptAppears(d.sequencer, sent.txHash, inclusionWait())) {
+        // Still what was sent (amount, batch, split), so the caller can show it with the id.
+        LogosMap pending = result;
+        pending["status"] = "error";
+        pending["error"] = "not_included";
         return pending;
     }
     if (isPrivate) {
@@ -471,11 +501,13 @@ LogosMap VeilvestModuleImpl::createBatch(const std::string& creator_name, const 
         const auto creatorState = m_session->publicActorState(creator->id, d->vesting, error);
         if (!creatorState) return publicError(error);
 
-        // Every wallet label, so the CSV may name accounts by label.
+        // The labels of the wallet's public accounts, so the CSV may name beneficiaries by label. A
+        // private account's label is left out: as a beneficiary its id would be published.
         json labels = json::object();
         const json wallet = m_session->accounts(error);
         if (!error.empty()) return publicError(error);
         for (const json& entry : wallet) {
+            if (!entry.value("isPublic", true)) continue;
             for (const json& label : entry.value("labels", json::array())) labels[label.get<std::string>()] = entry["id"];
         }
         const json request = {{"vesting", d->vesting},          {"token", d->token},

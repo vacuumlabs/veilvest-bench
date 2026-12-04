@@ -1,0 +1,31 @@
+// The Veilvest view's contract with its backend. PROPs sync to the view; SLOTs return at once and
+// the outcome arrives through the PROPs (a send can take minutes: a private claim is proven here).
+// JSON-valued PROPs carry the module's answers as they are, so u128 amounts stay decimal strings.
+class VeilvestUi
+{
+    PROP(bool connected=false READONLY)
+    PROP(bool busy=false READONLY)
+    // A stable error code from the last action ("" when it succeeded).
+    PROP(QString lastError="" READONLY)
+    // programInfo: {vesting, token, vestingImageId, tokenImageId, zone, sequencer, source}.
+    PROP(QString deploymentJson="{}" READONLY)
+    // chainTime: {blockId, timestamp}.
+    PROP(QString chainJson="{}" READONLY)
+    // The wallet's accounts: [{id, isPublic, labels}].
+    PROP(QString accountsJson="[]" READONLY)
+    // Schedules whose beneficiary is a wallet account: [{id, batch, schedule, vested, claimable}].
+    PROP(QString beneficiarySchedulesJson="[]" READONLY)
+    // Private balances of the wallet's private accounts: {id: balance}.
+    PROP(QString privateBalancesJson="{}" READONLY)
+    // The last send: {kind, transactionId, amount, oneTimeAddress?, receipt{block, blockTime, feeBase,...}}.
+    PROP(QString lastTxJson="" READONLY)
+    // "" | "submitting" | "proving" | "done" | "error", and seconds since the send started.
+    PROP(QString progressStage="" READONLY)
+    PROP(int progressSeconds=0 READONLY)
+
+    // An empty password uses LEE_WALLET_PASSWORD from the environment.
+    SLOT(void connectWallet(QString password))
+    SLOT(void refresh())
+    SLOT(void claimPublic(QString schedule, QString beneficiary, QString amount, QString holding, bool openHolding))
+    SLOT(void claimPrivate(QString schedule, QString beneficiary, QString amount, QString privateAccount, bool openHolding))
+}

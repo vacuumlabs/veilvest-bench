@@ -6,3 +6,4 @@ testnet/deployments/*/*.log
 # nix build outputs
 result
 result-*
+.logos-basecamp-dev/

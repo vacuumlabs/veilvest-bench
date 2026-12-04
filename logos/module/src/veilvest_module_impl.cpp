@@ -373,13 +373,40 @@ std::optional<std::string> VeilvestModuleImpl::definitionOf(const std::string& h
     return decoded.value("definition", "");
 }
 
-LogosMap VeilvestModuleImpl::sendPublicPlan(const json& plan, const Deployment& d, LogosMap result) {
+LogosMap VeilvestModuleImpl::sendPlan(const json& plan, const Deployment& d, LogosMap result,
+                                      const std::string& privateFeePayer) {
     std::string error;
     veilvest::MentionSet mentions = veilvest::MentionSet::fromJson(plan.value("mentions", json::array()), error);
     if (!error.empty()) return publicError("internal_error");
     const std::vector<uint8_t> message = fromHex(plan.value("message_hex", ""));
     if (message.empty()) return publicError("internal_error");
-    const auto sent = m_session->sendPublic(mentions, plan.value("root", uint64_t(0)), message);
+    const uint64_t root = plan.value("root", uint64_t(0));
+    const bool isPrivate = !privateFeePayer.empty();
+
+    WalletSession::Sent sent;
+    if (isPrivate) {
+        // Both programs disclosed, from the binaries whose image ids deployment.json pins.
+        FfiBytes32 vestingId{};
+        FfiBytes32 tokenId{};
+        FfiBytes32 payer{};
+        if (!veilvest::base58ToBytes32(d.vesting, vestingId) || !veilvest::base58ToBytes32(d.token, tokenId) ||
+            !veilvest::base58ToBytes32(privateFeePayer, payer)) {
+            return publicError("internal_error");
+        }
+        const auto dependency = [](const std::vector<uint8_t>& elf, const FfiBytes32& id) {
+            FfiDependency out{};
+            out.program.elf_data = elf.data();
+            out.program.elf_size = elf.size();
+            out.account_id = id;
+            out.kind = FfiProgramKind_ProgramDisclosed;
+            return out;
+        };
+        const FfiDependency programs[] = {dependency(d.vestingElf, vestingId), dependency(d.tokenElf, tokenId)};
+        const FfiProgramCatalog catalog{programs, 2};
+        sent = m_session->sendPrivate(mentions, root, message, catalog, payer);
+    } else {
+        sent = m_session->sendPublic(mentions, root, message);
+    }
     if (!sent.error.empty()) return publicError(sent.error);
     if (sent.dryRun) {
         result["dryRun"] = true;
@@ -392,6 +419,11 @@ LogosMap VeilvestModuleImpl::sendPublicPlan(const json& plan, const Deployment& 
         LogosMap pending = publicError("not_included");
         pending["transactionId"] = sent.txHash;
         return pending;
+    }
+    if (isPrivate) {
+        // The new private state is the wallet's to find: sync it and save, so balances are current.
+        const std::string synced = m_session->syncAndSave();
+        if (!synced.empty()) result["syncError"] = synced;
     }
     result["receipt"] = fetchReceipt(d.sequencer, sent.txHash);
     return result;
@@ -450,7 +482,7 @@ LogosMap VeilvestModuleImpl::createBatch(const std::string& creator_name, const 
         result["batch"] = plan["batch"];
         result["escrow"] = plan["escrow"];
         result["schedules"] = plan["schedules"];
-        return sendPublicPlan(plan, *d, result);
+        return sendPlan(plan, *d, result);
     });
 }
 
@@ -475,7 +507,6 @@ LogosMap VeilvestModuleImpl::claim(const std::string& beneficiary_name, const st
         if (!beneficiary) return publicError("unknown_account");
         const auto to = to_name.empty() ? beneficiary : resolve(to_name);
         if (!to) return publicError("unknown_account");
-        if (!to->isPublic) return publicError("not_supported");
         const auto now = clock(error);
         if (!now) return publicError(error);
         const auto state = m_session->publicActorState(schedule_id, d->vesting, error);
@@ -486,7 +517,7 @@ LogosMap VeilvestModuleImpl::claim(const std::string& beneficiary_name, const st
         json request = {{"vesting", d->vesting},     {"token", d->token},         {"beneficiary", beneficiary->id},
                         {"schedule", schedule_id},   {"schedule_state_hex", stateHex},
                         {"amount", amountText},
-                        {"as_of_ms", now->second},   {"to", to->id},              {"to_private", false},
+                        {"as_of_ms", now->second},   {"to", to->id},              {"to_private", !to->isPublic},
                         {"open_holding", open_holding}};
         if (open_holding) {
             // The token's definition, from the escrow holding the schedule is paid from.
@@ -505,7 +536,9 @@ LogosMap VeilvestModuleImpl::claim(const std::string& beneficiary_name, const st
         if (!ffiOk(plan)) return publicError(ffiError(plan));
         LogosMap result = publicOk();
         result["amount"] = plan["amount"];
-        return sendPublicPlan(plan, *d, result);
+        if (to->isPublic) return sendPlan(plan, *d, result);
+        result["oneTimeAddress"] = plan["one_time_address"];
+        return sendPlan(plan, *d, result, plan.value("fee_payer", beneficiary->id));
     });
 }
 
@@ -534,6 +567,6 @@ LogosMap VeilvestModuleImpl::cancel(const std::string& authority_name, const std
         result["until"] = until;
         result["staysVested"] = plan["stays_vested"];
         result["refund"] = plan["refund"];
-        return sendPublicPlan(plan, *d, result);
+        return sendPlan(plan, *d, result);
     });
 }

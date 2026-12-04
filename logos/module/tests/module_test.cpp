@@ -11,6 +11,7 @@
 #include <logos_test.h>
 #include <nlohmann/json.hpp>
 
+#include "mentions.h"
 #include "mock_state.h"
 
 namespace fs = std::filesystem;
@@ -194,4 +195,103 @@ LOGOS_TEST(not_included_returns_the_transaction_id) {
     const auto result = module.claim("vv-bob", S1, "10000", "", false);
     LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string("not_included"));
     LOGOS_ASSERT_EQ(result["transactionId"].get<std::string>(), mock::state().txHash);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Private claim
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+const std::string BOB_PRIVATE = "73wRVpvqzo3UL3UzgbDLMrs9iCA7PwjBnw95HptxyTUQ";
+const std::string ONE_TIME = "9Mzs6vmxohrL4w7fogj18pnaymQWrnRY7Wuj5aaEPeGN";
+
+// What veilvest_plan_claim answers for a claim of 10000 to a one-time address of vv-bob-private.
+std::string privateClaimPlan() {
+    return R"({"status":"ok","error":"","amount":"10000","root":0,"message_hex":"0405","one_time_address":")" +
+           ONE_TIME + R"(","fee_payer":")" + BOB + R"(","mentions":[)" + mention("public", BOB, VESTING, true) + "," +
+           mention("public_no_sign", S1, VESTING, false) + "," + mention("public", BOB, NATIVE, false) + "," +
+           mention("private_owned", BOB_PRIVATE, TOKEN, false, R"(,"openings_hex":[")" + std::string(64, 'b') + R"("])") +
+           "]}";
+}
+
+void setUpPrivate(VeilvestModuleImpl& module) {
+    setUp(module);
+    mock::state().labels["vv-bob-private"] = {BOB_PRIVATE, false};
+    mock::state().ffi["veilvest_plan_claim"] = privateClaimPlan();
+}
+
+}  // namespace
+
+LOGOS_TEST(claim_private_sets_and_resets_fee_payer) {
+    VeilvestModuleImpl module;
+    setUpPrivate(module);
+    const auto result = module.claim("vv-bob", S1, json(10000), "vv-bob-private", false);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string());
+    const auto& fees = mock::state().feeCalls;
+    LOGOS_ASSERT_EQ(fees.size(), size_t(2));
+    LOGOS_ASSERT_FALSE(fees[0].isNull);
+    LOGOS_ASSERT_TRUE(fees[0].hasPayer);
+    LOGOS_ASSERT_TRUE(fees[0].payerIsPublic);
+    LOGOS_ASSERT_EQ(veilvest::bytes32ToBase58(fees[0].payer), BOB);
+    LOGOS_ASSERT_TRUE(fees[1].isNull);
+    LOGOS_ASSERT_TRUE(mock::state().publicSends.empty());
+    LOGOS_ASSERT_EQ(mock::state().privateSends.size(), size_t(1));
+    LOGOS_ASSERT_EQ(mock::state().privateSends[0].openings[3].size(), size_t(1));
+    LOGOS_ASSERT_EQ(result["oneTimeAddress"].get<std::string>(), ONE_TIME);
+    const json request = json::parse(mock::state().ffiRequests["veilvest_plan_claim"].at(0));
+    LOGOS_ASSERT_TRUE(request["to_private"].get<bool>());
+    LOGOS_ASSERT_EQ(request["to"].get<std::string>(), BOB_PRIVATE);
+
+    // A failed send resets the fee payer too.
+    mock::state().feeCalls.clear();
+    mock::state().sendResult = FfiOperationError_NetworkError;
+    LOGOS_ASSERT_EQ(module.claim("vv-bob", S1, json(10000), "vv-bob-private", false)["error"].get<std::string>(),
+                    std::string("send_failed"));
+    LOGOS_ASSERT_EQ(mock::state().feeCalls.size(), size_t(2));
+    LOGOS_ASSERT_TRUE(mock::state().feeCalls[1].isNull);
+}
+
+LOGOS_TEST(claim_private_catalog_has_both_programs_disclosed) {
+    VeilvestModuleImpl module;
+    setUpPrivate(module);
+    module.claim("vv-bob", S1, json(10000), "vv-bob-private", false);
+    LOGOS_ASSERT_EQ(mock::state().privateSends.size(), size_t(1));
+    const mock::Sent& sent = mock::state().privateSends[0];
+    LOGOS_ASSERT_EQ(sent.catalogAccounts.size(), size_t(2));
+    LOGOS_ASSERT_EQ(veilvest::bytes32ToBase58(sent.catalogAccounts[0]), VESTING);
+    LOGOS_ASSERT_EQ(veilvest::bytes32ToBase58(sent.catalogAccounts[1]), TOKEN);
+    LOGOS_ASSERT_EQ(sent.catalogKinds[0], FfiProgramKind_ProgramDisclosed);
+    LOGOS_ASSERT_EQ(sent.catalogKinds[1], FfiProgramKind_ProgramDisclosed);
+}
+
+LOGOS_TEST(claim_private_syncs_and_saves_after_success) {
+    VeilvestModuleImpl module;
+    setUpPrivate(module);
+    const auto result = module.claim("vv-bob", S1, json(10000), "vv-bob-private", false);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string());
+    const std::vector<std::string> expected = {"set_fee", "send_private", "reset_fee", "sync", "save"};
+    LOGOS_ASSERT_TRUE(mock::state().callOrder == expected);
+    LOGOS_ASSERT_EQ(mock::state().polls, 1);
+    LOGOS_ASSERT_TRUE(result["receipt"]["success"].get<bool>());
+
+    // Not included: no sync.
+    mock::state().callOrder.clear();
+    mock::state().included = false;
+    module.claim("vv-bob", S1, json(10000), "vv-bob-private", false);
+    LOGOS_ASSERT_EQ(mock::state().syncs, 1);
+}
+
+LOGOS_TEST(claim_private_refused_on_config_mismatch) {
+    VeilvestModuleImpl module;
+    setUpPrivate(module);
+    // A token binary that no longer matches deployment.json's image id.
+    const fs::path dir = fs::temp_directory_path() / "veilvest-module-test";
+    std::ofstream(dir / "token.bin", std::ios::binary) << "tampered";
+    VeilvestModuleImpl fresh;
+    fresh.connect("pw");
+    const auto result = fresh.claim("vv-bob", S1, json(10000), "vv-bob-private", false);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string("config_mismatch"));
+    LOGOS_ASSERT_TRUE(mock::state().privateSends.empty());
+    LOGOS_ASSERT_TRUE(mock::state().feeCalls.empty());
 }

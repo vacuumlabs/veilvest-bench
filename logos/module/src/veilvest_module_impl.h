@@ -66,6 +66,9 @@ public:
 
     /// Claims `amount` (a number, a decimal string or "all") from a schedule to `to` (empty: the beneficiary's own
     /// holding), opening the holding first if `open_holding`. Returns {transactionId, amount, receipt}.
+    /// A private `to` (one of the wallet's private accounts) receives at a fresh one-time address,
+    /// proven locally (minutes) with the beneficiary paying the fee in the clear; the result adds
+    /// oneTimeAddress, and the wallet is synced and saved once the claim is included.
     LogosMap claim(const std::string& beneficiary, const std::string& schedule_id, const nlohmann::json& amount,
                    const std::string& to, bool open_holding);
 
@@ -83,7 +86,8 @@ private:
     std::optional<std::pair<uint64_t, uint64_t>> clock(std::string& error);
     std::optional<std::string> definitionOf(const std::string& holding, const veilvest::Deployment& d,
                                             std::string& error);
-    LogosMap sendPublicPlan(const nlohmann::json& plan, const veilvest::Deployment& d, LogosMap result);
+    LogosMap sendPlan(const nlohmann::json& plan, const veilvest::Deployment& d, LogosMap result,
+                      const std::string& privateFeePayer = "");
 
     std::unique_ptr<veilvest::WalletSession> m_session;
     // Held from planning to inclusion, so sends never overlap (a second send by the same signer

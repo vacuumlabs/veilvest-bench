@@ -35,7 +35,9 @@ the 9,003 previewed.
 Official, unmodified releases only: LEZ
 [`v0.4.1`](https://github.com/logos-blockchain/logos-execution-zone/tree/347821138182b9daf09b5a8472ef003d959f51b2)
 and its `core_ffi`, [`logos-module-builder`](https://github.com/logos-co/logos-module-builder/tree/5f74cdb3cecacde054c68d72fcc0d2cfe2195900),
-and Logos Basecamp as that builder pins it. Nothing from Logos is patched, forked or vendored.
+and Logos Basecamp as that builder pins it. The client patches, forks and vendors nothing from
+Logos. The token program it calls is the bench's [`vendor/token`](../vendor/token): LEZ's token
+program with only its LEZ pin changed to v0.4.1 (see the bench's [README](../README.md#pins)).
 
 Sends go through LEZ v0.4.1's wallet library (`core_ffi`) directly, because `lez_core` 0.8.0's
 generic sends do not yet sign or describe program-derived accounts (see
@@ -80,7 +82,9 @@ cd logos/module && nix build .#unit-tests -L    # the module, with core_ffi mock
 - One token and one deployment, from `deployment.json`.
 - None of the proposal's role transfers, milestone schedules and signalling, conversion to
   non-cancelable, schedule history or events.
-- The app lists only schedules where a wallet account is the creator or the beneficiary.
+- The app lists only schedules where a wallet account is the creator or the beneficiary. In the
+  demo one wallet holds every account (creator, beneficiaries, the private account), so the app
+  offers any of them where a real user would have only their own.
 - No funding flow: accounts are funded with the `wallet` CLI.
 
 ## Transactions
@@ -94,16 +98,6 @@ receipt shows `success: true`. Fees are in native base units.
 | Public claim, 2,000 from `Ck1Z19…FF18` to vv-bob's holding | `adbf27419afdd7eb5aa0ae5cee4c26846bf1e523d33adbcc696826c526b6173d` | 4615 | 518,976 |
 | Private claim, 4,000 from `2vLwLS…kkKT` to one-time address `1kmzGPooikAs8oNzTGRo7uJCwFSV6DJ1UXaDqjMmzt4` | `1cb2b7e97e5198d0a9266510c90a407e4e46709581100716e4c3ecfc2a506503` | 4621 | 5,571,680 |
 | Cancel `Ck1Z19…FF18`: 20,997 stays vested, 9,003 refunded | `c973df3f1b267e7888637107ffc356f54d22d980fc9b719b74eface9967e021c` | 4624 | 513,384 |
-
-Earlier sends through the module and the app, while they were built:
-
-| What | Hash | Block | Fee |
-|---|---|---|---|
-| Public claim, 10,000 (module) | `909d54ae1c26f15c3421e2117086db21aea1658a371ec61dffc73190737f4e40` | 4400 | 508,968 |
-| Private claim, 10,000 to `25dkhYWFWnMyAFehgrgAVGy5hKW8RBXVKARTPUKT7t7j` (module) | `139b299d485d1b1dd22a95974bcd6f48ad71dd05bd051e759d872e9723bb6e6c` | 4424 | 5,561,168 |
-| Public claim, 490,000 (app) | `bc4f7de17cb75b01204535d9d73a99756d9e92d5c2ec01fd6ce7509bd18e5d55` | 4442 | 508,968 |
-| Create batch 1 (app) | `69a34f0cb9a799a015ab3a026ed925b808a1b50cb9c4d26557b08f6bdfeb0e4b` | 4565 | 1,322,984 |
-| Cancel `9zdHKU…6JPy`: 13,000 stays vested, 7,000 refunded (app) | `b71eefd0405582344eb2d2c65c5a7d5e43ff39c54e35d72869e3bf1c7a078901` | 4568 | 513,232 |
 
 To check a receipt:
 

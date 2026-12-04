@@ -45,7 +45,7 @@ counts on another machine may differ slightly.
 | `program` | The handlers, on LEZ's actor interface |
 | `methods` | The RISC Zero guest |
 | `tests` | The vesting and token guests on a LEZ `V03State` |
-| `vendor/token` | LEZ's token program from `lez-programs`, with only its LEZ pin changed (below) |
+| `vendor/token` | LEZ's token program from `lez-programs`, its source unchanged and its pins adjusted (below) |
 | `faults.py` | Puts each fault into a copy of the bench and runs the tests |
 | `testnet` | A deploy script and a demo client for a LEZ chain, and the public testnet run |
 | `logos` | A Logos core module and UI app for the testnet deployment, with their transactions |

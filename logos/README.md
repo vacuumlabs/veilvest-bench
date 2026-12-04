@@ -17,7 +17,7 @@ with the RPC command next to it.
 |---|---|---|
 | `module/ffi` | `veilvest_ffi`, Rust with a C interface and no I/O. Plans a create, claim or cancel with the bench's own `vesting_core`: the message, and a description of every account the transaction touches (signers, the batch escrow and the schedules as program-derived accounts, the one-time address of a private claim). Also parses schedule CSVs and decodes schedules, holdings and the clock. | The SDK's transaction building (§10), with the program's own accrual code (§4) |
 | `module` | `veilvest_module`, a Logos core module (C++, Qt-free). Owns one wallet handle of LEZ's wallet library (`core_ffi`), turns the descriptions into `core_ffi` account mentions, sends, waits for inclusion and reads the receipt over JSON-RPC. Methods: `connect`, `accounts`, `programInfo`, `chainTime`, `inspectSchedule`, `listSchedules`, `tokenBalance`, `privateBalance`, `dryRun`, `createBatch`, `claim`, `cancel`. Every method returns `status` and a stable `error` code. | `vesting_module` (§10) |
-| `app` | `veilvest_ui`, a Logos UI app (QML view, C++ backend running as a module). Beneficiary side: schedules, vested and claimable amounts, private balances, public claim, private claim. Creator side: a batch from CSV with a dry-run preview, the creator's schedules, cancel with the split shown first. Every send goes through a confirmation naming the amount, recipient and fee payer, with the dry-run fee. | The mini-app's recipient and creator views and the claim summary (§10, U.2, U.4) |
+| `app` | `veilvest_ui`, a Logos UI app (QML view, C++ backend running as a module). Beneficiary side: schedules, vested and claimable amounts, private balances, public claim, private claim. Creator side: a batch from CSV with a dry-run preview, the creator's schedules, cancel with the split shown first. Every claim and cancel goes through a confirmation naming the amount, the recipient and who signs and pays, with the dry-run fee for public sends. A batch is created only as its dry run previewed it (batch, escrow, fee), for the same creator, funding holding and schedules. | The mini-app's recipient and creator views and the claim summary (§10, U.2, U.4) |
 | `deployment` | `deployment.json` and both program binaries of testnet deployment `20261203-212809`. The module checks each binary's image id against `deployment.json` before it sends; on a mismatch it refuses to work. | |
 
 The private claim works as in the proposal's §5: the beneficiary's public account signs and pays the
@@ -35,9 +35,10 @@ the 9,003 previewed.
 Official, unmodified releases only: LEZ
 [`v0.4.1`](https://github.com/logos-blockchain/logos-execution-zone/tree/347821138182b9daf09b5a8472ef003d959f51b2)
 and its `core_ffi`, [`logos-module-builder`](https://github.com/logos-co/logos-module-builder/tree/5f74cdb3cecacde054c68d72fcc0d2cfe2195900),
-and Logos Basecamp as that builder pins it. The client patches, forks and vendors nothing from
-Logos. The token program it calls is the bench's [`vendor/token`](../vendor/token): LEZ's token
-program with only its LEZ pin changed to v0.4.1 (see the bench's [README](../README.md#pins)).
+and Logos Basecamp as that builder pins it. The client patches and forks nothing from Logos; its
+unit tests compile against a copy of LEZ's `core_ffi.h`, with the library mocked. The token program
+it calls is the bench's [`vendor/token`](../vendor/token): LEZ's token program, its source unchanged
+and its LEZ pin set to v0.4.1 (see the bench's [README](../README.md#pins)).
 
 Sends go through LEZ v0.4.1's wallet library (`core_ffi`) directly, because `lez_core` 0.8.0's
 generic sends do not yet sign or describe program-derived accounts (see
@@ -62,11 +63,16 @@ Connect asks for the wallet's password; left empty, the module reads `LEE_WALLET
 password is not logged or stored. Do not run the `wallet` CLI or the bench's `testnet` client on the
 same wallet while the app is connected.
 
+A send waits for its block: first the wallet's own poll, then the sequencer's receipt, for up to
+ten minutes (`VEILVEST_INCLUSION_WAIT_SECONDS` changes that).
+
 Read-only use needs no funds: schedules, vested and claimable amounts, balances and every preview
 (a dry run sends nothing). Sends need public accounts with native tokens for fees: the creator pays
 for a batch (about 1.3M for three schedules) and a cancel (about 0.5M), the beneficiary for a public
 claim (about 0.5M) and a private claim (about 5.6M). A private claim is proven on the machine:
-about 9 GiB of memory, a few minutes on a desktop CPU. `RISC0_DEV_MODE` must not be set.
+about 9 GiB of memory, a few minutes on a desktop CPU. `RISC0_DEV_MODE` must not be set. The app
+claims into token holdings that already exist, public or private; the bench's `testnet` client
+opens one with a claim (`claim --open`).
 
 Tests, none of which touch the network:
 
@@ -82,7 +88,8 @@ cd logos/module && nix build .#unit-tests -L    # the module, with core_ffi mock
 - One token and one deployment, from `deployment.json`.
 - None of the proposal's role transfers, milestone schedules and signalling, conversion to
   non-cancelable, schedule history or events.
-- The app lists only schedules where a wallet account is the creator or the beneficiary. In the
+- The app finds schedules through the batches of creators that are wallet accounts (there is no
+  global registry), so it lists only schedules whose creator is in the wallet. In the
   demo one wallet holds every account (creator, beneficiaries, the private account), so the app
   offers any of them where a real user would have only their own.
 - No funding flow: accounts are funded with the `wallet` CLI.

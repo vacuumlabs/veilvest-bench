@@ -112,7 +112,7 @@ receipt shows `success: true`. Fees are in native base units.
 | Private claim, 4,000 from `2vLwLS…kkKT` to one-time address `1kmzGPooikAs8oNzTGRo7uJCwFSV6DJ1UXaDqjMmzt4` | `1cb2b7e97e5198d0a9266510c90a407e4e46709581100716e4c3ecfc2a506503` | 4621 | 5,571,680 |
 | Cancel `Ck1Z19…FF18`: 20,997 stays vested, 9,003 refunded | `c973df3f1b267e7888637107ffc356f54d22d980fc9b719b74eface9967e021c` | 4624 | 513,384 |
 
-The video's take, sent from the app on 2026-12-04 (batch 3 of vv-creator, created in the take).
+The take recorded for the demo video, sent from the app on 2026-12-04 (batch 3 of vv-creator).
 Each card in the app gives the time from the click to inclusion, proving included for the private
 claim. The private claim's transaction (235,994 bytes) holds its one-time address twice and the
 private account's id not at all; vv-bob-private went from 100,000 to 106,000.

@@ -35,7 +35,8 @@ the 9,003 previewed.
 Official, unmodified releases only: LEZ
 [`v0.4.1`](https://github.com/logos-blockchain/logos-execution-zone/tree/347821138182b9daf09b5a8472ef003d959f51b2)
 and its `core_ffi`, [`logos-module-builder`](https://github.com/logos-co/logos-module-builder/tree/5f74cdb3cecacde054c68d72fcc0d2cfe2195900),
-and Logos Basecamp as that builder pins it. The client patches and forks nothing from Logos; its
+and Logos Basecamp
+[`7c102763`](https://github.com/logos-co/logos-basecamp/tree/7c102763d1e1ce1cfa4ef3ce77bec54d9d5bba6b). The client patches and forks nothing from Logos; its
 unit tests compile against a copy of LEZ's `core_ffi.h`, with the library mocked. The token program
 it calls is the bench's [`vendor/token`](../vendor/token): LEZ's token program, its source unchanged
 and its LEZ pin set to v0.4.1 (see the bench's [README](../README.md#pins)).
@@ -56,8 +57,13 @@ takes a long time.
 cd logos/app
 export VEILVEST_DEPLOYMENT=$PWD/../deployment/deployment.json
 export RISC0_SERVER_PATH=$HOME/.risc0/extensions/v3.1.0-cargo-risczero-x86_64-unknown-linux-gnu/r0vm
+export LOGOS_BASECAMP=github:logos-co/logos-basecamp/7c102763d1e1ce1cfa4ef3ce77bec54d9d5bba6b
 nix run .        # the app alone in Logos Basecamp
 ```
+
+`LOGOS_BASECAMP` names the Basecamp the app was tested with; without it the launcher takes
+Basecamp's latest. Nix may ask to use Logos' binary cache (`cache.nix.logos.co`); with it, Basecamp
+is downloaded instead of compiled.
 
 Connect asks for the wallet's password; left empty, the module reads `LEE_WALLET_PASSWORD`. The
 password is not logged or stored. Do not run the `wallet` CLI or the bench's `testnet` client on the
@@ -105,6 +111,18 @@ receipt shows `success: true`. Fees are in native base units.
 | Public claim, 2,000 from `Ck1Z19…FF18` to vv-bob's holding | `adbf27419afdd7eb5aa0ae5cee4c26846bf1e523d33adbcc696826c526b6173d` | 4615 | 518,976 |
 | Private claim, 4,000 from `2vLwLS…kkKT` to one-time address `1kmzGPooikAs8oNzTGRo7uJCwFSV6DJ1UXaDqjMmzt4` | `1cb2b7e97e5198d0a9266510c90a407e4e46709581100716e4c3ecfc2a506503` | 4621 | 5,571,680 |
 | Cancel `Ck1Z19…FF18`: 20,997 stays vested, 9,003 refunded | `c973df3f1b267e7888637107ffc356f54d22d980fc9b719b74eface9967e021c` | 4624 | 513,384 |
+
+The video's take, sent from the app on 2026-12-04 (batch 3 of vv-creator, created in the take).
+Each card in the app gives the time from the click to inclusion, proving included for the private
+claim. The private claim's transaction (235,994 bytes) holds its one-time address twice and the
+private account's id not at all; vv-bob-private went from 100,000 to 106,000.
+
+| What | Hash | Block | Fee | Time |
+|---|---|---|---|---|
+| Create batch 3 (three schedules) from the example CSV | `504f710bb0586ed52cbfa316cd563a84ee531b3ad5a9911550aef181031b9393` | 5103 | 1,322,984 | 0:40 |
+| Public claim, 3,000 from `8iuv45…9ifo` to vv-bob's holding | `66621cb3338e8c87387b74df6c911db4a8ef4bc3f4c6195c238d87dbce107b22` | 5107 | 521,024 | 2:18 |
+| Private claim, 6,000 from `FDPkTC…X3Pa` to one-time address `DLxuKdBbz1aEwkoTsX2LPuFrSh4seFmc6z6jgNYLe7c3` | `86502c72214fc8aac1fadf515c5dad12ff8045a681f2e1954ac6f3107a93ecc6` | 5115 | 5,573,224 | 6:34 |
+| Cancel `8iuv45…9ifo`: 24,103 stays vested, 5,897 refunded | `d92c11ccb38d27e41eb17dd02928ac8a3d648c60837b27175a01481ad3a9a652` | 5117 | 513,384 | 0:52 |
 
 To check a receipt:
 

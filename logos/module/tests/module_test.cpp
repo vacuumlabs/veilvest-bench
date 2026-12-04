@@ -1,0 +1,197 @@
+// The module's sends with core_ffi, veilvest_ffi and the JSON-RPC mocked: what reaches core_ffi
+// for a planned transaction, and what never does.
+
+#include "veilvest_module_impl.h"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include <logos_test.h>
+#include <nlohmann/json.hpp>
+
+#include "mock_state.h"
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+
+namespace {
+
+const std::string VESTING = "21Nq6ixbQ7oyGU4RNUEx78jsCxVVaMyjwrrDza3A9dbe";
+const std::string TOKEN = "5rhUUW8esPCZaUBVH3MFuGwJGLz2hKut8UcVz255iYhe";
+const std::string NATIVE = "11111111111111111111111111111111";
+const std::string BOB = "Hq5aRZGNAvaP8ARArLjALcuZinMPFv7BTxT3m1QBYUHz";
+const std::string CREATOR = "4GLtzDqoW6JFZwgHzAdjmyZCHFJprhATDuCsjvj3hdKr";
+const std::string S1 = "2AZKhnTgENAsSFo8HCeTd9G2Yx6aFmJioUk34BqcdhFF";
+const uint64_t NOW = 1796374655933;
+
+// A deployment whose binaries' content is their image id (the mock's veilvest_image_id).
+void writeDeployment() {
+    const fs::path dir = fs::temp_directory_path() / "veilvest-module-test";
+    fs::create_directories(dir);
+    std::ofstream(dir / "deployment.json") << R"({
+      "sequencer": "https://testnet.lez.logos.co/", "zone": "z", "source": "s",
+      "token": ")" + TOKEN + R"(", "token_image_id": "token-image", "token_bin": "token.bin",
+      "vesting": ")" + VESTING + R"(", "vesting_image_id": "vesting-image", "vesting_bin": "vesting.bin"
+    })";
+    std::ofstream(dir / "vesting.bin", std::ios::binary) << "vesting-image";
+    std::ofstream(dir / "token.bin", std::ios::binary) << "token-image";
+    setenv("VEILVEST_DEPLOYMENT", (dir / "deployment.json").c_str(), 1);
+}
+
+// A connected module on a chain at NOW, with every account holding state for every program.
+void setUp(VeilvestModuleImpl& module) {
+    mock::reset();
+    writeDeployment();
+    auto& s = mock::state();
+    s.programsWithState = {VESTING, TOKEN, NATIVE};
+    s.labels["vv-bob"] = {BOB, true};
+    s.labels["vv-creator"] = {CREATOR, true};
+    s.ffi["veilvest_clock_ids"] = R"({"status":"ok","account":")" + TOKEN + R"(","program":")" + NATIVE + R"("})";
+    s.ffi["veilvest_decode_clock"] = R"({"status":"ok","block_id":4388,"timestamp":)" + std::to_string(NOW) + "}";
+    s.rpc["getTransactionReceipt"] =
+        R"({"jsonrpc":"2.0","id":1,"result":{"success":true,"fee":{"gas_exec":62896,"gas_stor":725,"fee_base":508968,"tip":0,"refund":125792}}})";
+    s.rpc["getTransaction"] = R"({"jsonrpc":"2.0","id":1,"result":["AAQAAAAR",3933]})";
+    s.rpc["getBlock"] =
+        R"({"jsonrpc":"2.0","id":1,"result":"wg4AAAAAAAAotFXfmirMB0Kq8rFaFA8vAGh99a1XPhcNkhZ2bQUsm+bylpsziFlxUndqxciJoKki/1oVbZtk+4oHktI91Q9DcU3kPaIBAAA="})";
+    LOGOS_ASSERT_EQ(module.connect("pw")["error"].get<std::string>(), std::string());
+}
+
+std::string mention(const std::string& kind, const std::string& id, const std::string& program, bool authorizes,
+                    const std::string& extra = "") {
+    return R"({"kind":")" + kind + R"(","account_id":")" + id + R"(","program":")" + program +
+           R"(","authorizes":)" + (authorizes ? "true" : "false") + extra + "}";
+}
+
+// What veilvest_plan_claim answers for a public claim of 10000 from S1 to vv-bob.
+std::string publicClaimPlan() {
+    return R"({"status":"ok","error":"","amount":"10000","root":0,"message_hex":"0102","mentions":[)" +
+           mention("public", BOB, VESTING, true) + "," + mention("public_no_sign", S1, VESTING, false) + "," +
+           mention("public_pda", CREATOR, TOKEN, false,
+                   R"(,"pda_authority":")" + VESTING + R"(","pda_seed_hex":")" + std::string(64, '0') + R"(")") +
+           "," + mention("public_no_sign", BOB, TOKEN, false) + "]}";
+}
+
+}  // namespace
+
+LOGOS_TEST(create_batch_unknown_label_sends_nothing) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    const auto result = module.createBatch("no-such-label", "vv-creator", "", "vv-bob,1000,linear,0,600000");
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string("unknown_account"));
+    LOGOS_ASSERT_TRUE(mock::state().publicSends.empty());
+    LOGOS_ASSERT_TRUE(mock::state().ffiRequests["veilvest_plan_create"].empty());
+}
+
+LOGOS_TEST(claim_public_calls_public_send_with_plan_mentions) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    mock::state().ffi["veilvest_plan_claim"] = publicClaimPlan();
+    const auto result = module.claim("vv-bob", S1, "10000", "", false);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string());
+
+    const json request = json::parse(mock::state().ffiRequests["veilvest_plan_claim"].at(0));
+    LOGOS_ASSERT_EQ(request["beneficiary"].get<std::string>(), BOB);
+    LOGOS_ASSERT_EQ(request["to"].get<std::string>(), BOB);
+    LOGOS_ASSERT_EQ(request["as_of_ms"].get<uint64_t>(), NOW);
+    LOGOS_ASSERT_FALSE(request["to_private"].get<bool>());
+
+    LOGOS_ASSERT_EQ(mock::state().publicSends.size(), size_t(1));
+    const mock::Sent& sent = mock::state().publicSends[0];
+    LOGOS_ASSERT_EQ(sent.mentions.size(), size_t(4));
+    LOGOS_ASSERT_EQ(sent.mentions[0].identity.kind, FfiAccountIdentityKind_Public);
+    LOGOS_ASSERT_TRUE(sent.mentions[0].authorizes);
+    LOGOS_ASSERT_EQ(sent.mentions[1].identity.kind, FfiAccountIdentityKind_PublicNoSign);
+    LOGOS_ASSERT_EQ(sent.mentions[2].identity.kind, FfiAccountIdentityKind_PublicPda);
+    LOGOS_ASSERT_EQ(sent.mentions[3].identity.kind, FfiAccountIdentityKind_PublicNoSign);
+    LOGOS_ASSERT_TRUE(sent.payerNull);
+    LOGOS_ASSERT_TRUE(sent.message == (std::vector<uint8_t>{0x01, 0x02}));
+    LOGOS_ASSERT_TRUE(mock::state().privateSends.empty());
+
+    LOGOS_ASSERT_EQ(result["transactionId"].get<std::string>(), mock::state().txHash);
+    LOGOS_ASSERT_EQ(result["amount"].get<std::string>(), std::string("10000"));
+    LOGOS_ASSERT_TRUE(result["receipt"]["success"].get<bool>());
+    LOGOS_ASSERT_EQ(result["receipt"]["feeBase"].get<std::string>(), std::string("508968"));
+    LOGOS_ASSERT_EQ(result["receipt"]["block"].get<uint64_t>(), uint64_t(3933));
+    LOGOS_ASSERT_EQ(result["receipt"]["blockTime"].get<uint64_t>(), uint64_t(1796334701937));
+}
+
+LOGOS_TEST(cancel_default_until_is_ten_minutes_after_chain_time) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    mock::state().ffi["veilvest_plan_cancel"] =
+        R"({"status":"ok","error":"","stays_vested":"600000","refund":"0","root":0,"message_hex":"03","mentions":[)" +
+        mention("public", CREATOR, VESTING, true) + "]}";
+    const auto result = module.cancel("vv-creator", S1, 0);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string());
+    const json request = json::parse(mock::state().ffiRequests["veilvest_plan_cancel"].at(0));
+    LOGOS_ASSERT_EQ(request["until_ms"].get<uint64_t>(), NOW + 600000);
+    LOGOS_ASSERT_EQ(request["authority"].get<std::string>(), CREATOR);
+    LOGOS_ASSERT_EQ(result["staysVested"].get<std::string>(), std::string("600000"));
+    LOGOS_ASSERT_EQ(mock::state().publicSends.size(), size_t(1));
+}
+
+LOGOS_TEST(send_failure_maps_error) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    mock::state().ffi["veilvest_plan_claim"] = publicClaimPlan();
+    mock::state().sendResult = FfiOperationError_NetworkError;
+    const auto result = module.claim("vv-bob", S1, "10000", "", false);
+    LOGOS_ASSERT_EQ(result["status"].get<std::string>(), std::string("error"));
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string("send_failed"));
+    LOGOS_ASSERT_FALSE(result.contains("receipt"));
+    LOGOS_ASSERT_EQ(mock::state().polls, 0);
+    LOGOS_ASSERT_TRUE(mock::state().rpcMethods.empty());
+}
+
+LOGOS_TEST(claim_amount_as_number_string_or_all) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    mock::state().ffi["veilvest_plan_claim"] = publicClaimPlan();
+    module.claim("vv-bob", S1, json(10000), "", false);
+    module.claim("vv-bob", S1, json("all"), "", false);
+    LOGOS_ASSERT_EQ(module.claim("vv-bob", S1, json(-5), "", false)["error"].get<std::string>(),
+                    std::string("invalid_request"));
+    const auto& requests = mock::state().ffiRequests["veilvest_plan_claim"];
+    LOGOS_ASSERT_EQ(requests.size(), size_t(2));
+    LOGOS_ASSERT_EQ(json::parse(requests[0])["amount"].get<std::string>(), std::string("10000"));
+    LOGOS_ASSERT_EQ(json::parse(requests[1])["amount"].get<std::string>(), std::string("all"));
+}
+
+LOGOS_TEST(planning_refusal_sends_nothing) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    mock::state().ffi["veilvest_plan_claim"] = R"({"status":"error","error":"exceeds_claimable"})";
+    const auto result = module.claim("vv-bob", S1, "99999999", "", false);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string("exceeds_claimable"));
+    LOGOS_ASSERT_TRUE(mock::state().publicSends.empty());
+}
+
+LOGOS_TEST(dry_run_reports_without_waiting_and_applies_once) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    mock::state().ffi["veilvest_plan_claim"] = publicClaimPlan();
+    module.dryRun(true);
+    const auto result = module.claim("vv-bob", S1, "10000", "", false);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string());
+    LOGOS_ASSERT_TRUE(result["dryRun"].get<bool>());
+    LOGOS_ASSERT_EQ(result["cycles"].get<uint64_t>(), uint64_t(123));
+    LOGOS_ASSERT_EQ(result["feeAtHead"].get<std::string>(), std::string("7"));
+    LOGOS_ASSERT_EQ(mock::state().polls, 0);
+    LOGOS_ASSERT_FALSE(mock::state().dryRun);  // reset after the send
+
+    const auto real = module.claim("vv-bob", S1, "10000", "", false);
+    LOGOS_ASSERT_FALSE(real["dryRun"].get<bool>());
+    LOGOS_ASSERT_EQ(mock::state().polls, 1);
+}
+
+LOGOS_TEST(not_included_returns_the_transaction_id) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    mock::state().ffi["veilvest_plan_claim"] = publicClaimPlan();
+    mock::state().included = false;
+    const auto result = module.claim("vv-bob", S1, "10000", "", false);
+    LOGOS_ASSERT_EQ(result["error"].get<std::string>(), std::string("not_included"));
+    LOGOS_ASSERT_EQ(result["transactionId"].get<std::string>(), mock::state().txHash);
+}

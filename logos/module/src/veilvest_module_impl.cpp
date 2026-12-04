@@ -9,6 +9,7 @@
 
 #include "deployment.h"
 #include "mentions.h"
+#include "rpc.h"
 #include "wallet_session.h"
 
 extern "C" {
@@ -301,5 +302,238 @@ LogosMap VeilvestModuleImpl::privateBalance(const std::string& account_name) {
         if (!ffiOk(decoded)) return publicError(ffiError(decoded));
         result["balance"] = decoded["balance"];
         return result;
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Public sends
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+constexpr uint64_t kDefaultCancelDelayMs = 600000;
+
+std::vector<uint8_t> fromHex(const std::string& text) {
+    std::vector<uint8_t> out;
+    if (text.size() % 2 != 0) return out;
+    auto digit = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    for (size_t i = 0; i < text.size(); i += 2) {
+        const int high = digit(text[i]);
+        const int low = digit(text[i + 1]);
+        if (high < 0 || low < 0) return {};
+        out.push_back(static_cast<uint8_t>(high << 4 | low));
+    }
+    return out;
+}
+
+/// The receipt of an included transaction, its block and the block's time, over JSON-RPC.
+json fetchReceipt(const std::string& sequencer, const std::string& txHash) {
+    const std::string params = "[\"" + txHash + "\"]";
+    std::string error;
+    const auto receipt = veilvest::parseReceipt(veilvest::rpcCall(sequencer, "getTransactionReceipt", params), error);
+    if (!receipt) return nullptr;
+    json out = {{"success", receipt->success},
+                {"gasExec", receipt->gasExec},
+                {"gasStor", receipt->gasStor},
+                {"feeBase", receipt->feeBase},
+                {"refund", receipt->refund},
+                {"block", nullptr},
+                {"blockTime", nullptr}};
+    const auto block = veilvest::parseTransactionBlock(veilvest::rpcCall(sequencer, "getTransaction", params), error);
+    if (block) {
+        out["block"] = *block;
+        const auto time = veilvest::parseBlockTimestamp(
+            veilvest::rpcCall(sequencer, "getBlock", "[" + std::to_string(*block) + "]"), error);
+        if (time) out["blockTime"] = *time;
+    }
+    return out;
+}
+
+}  // namespace
+
+std::optional<std::string> VeilvestModuleImpl::definitionOf(const std::string& holding, const Deployment& d,
+                                                            std::string& error) {
+    const auto state = m_session->publicActorState(holding, d.token, error);
+    if (!state) return std::nullopt;
+    if (state->empty()) {
+        error = "holding_not_found";
+        return std::nullopt;
+    }
+    const std::string stateHex = hex(*state);
+    const json decoded = takeFfi(veilvest_decode_holding(stateHex.c_str()));
+    if (!ffiOk(decoded)) {
+        error = ffiError(decoded);
+        return std::nullopt;
+    }
+    return decoded.value("definition", "");
+}
+
+LogosMap VeilvestModuleImpl::sendPublicPlan(const json& plan, const Deployment& d, LogosMap result) {
+    std::string error;
+    veilvest::MentionSet mentions = veilvest::MentionSet::fromJson(plan.value("mentions", json::array()), error);
+    if (!error.empty()) return publicError("internal_error");
+    const std::vector<uint8_t> message = fromHex(plan.value("message_hex", ""));
+    if (message.empty()) return publicError("internal_error");
+    const auto sent = m_session->sendPublic(mentions, plan.value("root", uint64_t(0)), message);
+    if (!sent.error.empty()) return publicError(sent.error);
+    if (sent.dryRun) {
+        result["dryRun"] = true;
+        for (const auto& [key, value] : sent.dryRunReport.items()) result[key] = value;
+        return result;
+    }
+    result["dryRun"] = false;
+    result["transactionId"] = sent.txHash;
+    if (!m_session->waitIncluded(sent.txHash)) {
+        LogosMap pending = publicError("not_included");
+        pending["transactionId"] = sent.txHash;
+        return pending;
+    }
+    result["receipt"] = fetchReceipt(d.sequencer, sent.txHash);
+    return result;
+}
+
+LogosMap VeilvestModuleImpl::dryRun(bool enabled) {
+    return guarded([&]() -> LogosMap {
+        m_session->setDryRun(enabled);
+        LogosMap result = publicOk();
+        result["dryRun"] = enabled;
+        return result;
+    });
+}
+
+LogosMap VeilvestModuleImpl::createBatch(const std::string& creator_name, const std::string& source_name,
+                                         const std::string& definition_name, const std::string& csv) {
+    return guarded([&]() -> LogosMap {
+        std::lock_guard send(m_sendMutex);
+        std::string error;
+        const Deployment* d = deployment(error);
+        if (d == nullptr) return publicError(error);
+        const auto creator = resolve(creator_name);
+        const auto source = resolve(source_name);
+        if (!creator || !source) return publicError("unknown_account");
+        if (!creator->isPublic || !source->isPublic) return publicError("invalid_request");
+        std::string definition;
+        if (definition_name.empty()) {
+            const auto found = definitionOf(source->id, *d, error);
+            if (!found) return publicError(error);
+            definition = *found;
+        } else {
+            const auto resolved = resolve(definition_name);
+            if (!resolved) return publicError("unknown_account");
+            definition = resolved->id;
+        }
+        const auto now = clock(error);
+        if (!now) return publicError(error);
+        const auto creatorState = m_session->publicActorState(creator->id, d->vesting, error);
+        if (!creatorState) return publicError(error);
+
+        // Every wallet label, so the CSV may name accounts by label.
+        json labels = json::object();
+        const json wallet = m_session->accounts(error);
+        if (!error.empty()) return publicError(error);
+        for (const json& entry : wallet) {
+            for (const json& label : entry.value("labels", json::array())) labels[label.get<std::string>()] = entry["id"];
+        }
+        const json request = {{"vesting", d->vesting},          {"token", d->token},
+                              {"creator", creator->id},         {"source", source->id},
+                              {"definition", definition},       {"creator_state_hex", hex(*creatorState)},
+                              {"now_ms", now->second},          {"csv", csv},
+                              {"labels", labels}};
+        const json plan = takeFfi(veilvest_plan_create(request.dump().c_str()));
+        if (!ffiOk(plan)) return publicError(ffiError(plan));
+        LogosMap result = publicOk();
+        result["batch"] = plan["batch"];
+        result["escrow"] = plan["escrow"];
+        result["schedules"] = plan["schedules"];
+        return sendPublicPlan(plan, *d, result);
+    });
+}
+
+LogosMap VeilvestModuleImpl::claim(const std::string& beneficiary_name, const std::string& schedule_id,
+                                   const json& amount, const std::string& to_name, bool open_holding) {
+    return guarded([&]() -> LogosMap {
+        std::lock_guard send(m_sendMutex);
+        std::string amountText;
+        if (amount.is_number_unsigned() || (amount.is_number_integer() && amount.get<int64_t>() >= 0)) {
+            amountText = std::to_string(amount.get<uint64_t>());
+        } else if (amount.is_string()) {
+            amountText = amount.get<std::string>().empty() ? std::string("all") : amount.get<std::string>();
+        } else if (amount.is_null()) {
+            amountText = "all";
+        } else {
+            return publicError("invalid_request");
+        }
+        std::string error;
+        const Deployment* d = deployment(error);
+        if (d == nullptr) return publicError(error);
+        const auto beneficiary = resolve(beneficiary_name);
+        if (!beneficiary) return publicError("unknown_account");
+        const auto to = to_name.empty() ? beneficiary : resolve(to_name);
+        if (!to) return publicError("unknown_account");
+        if (!to->isPublic) return publicError("not_supported");
+        const auto now = clock(error);
+        if (!now) return publicError(error);
+        const auto state = m_session->publicActorState(schedule_id, d->vesting, error);
+        if (!state) return publicError(error);
+        if (state->empty()) return publicError("schedule_not_found");
+        const std::string stateHex = hex(*state);
+
+        json request = {{"vesting", d->vesting},     {"token", d->token},         {"beneficiary", beneficiary->id},
+                        {"schedule", schedule_id},   {"schedule_state_hex", stateHex},
+                        {"amount", amountText},
+                        {"as_of_ms", now->second},   {"to", to->id},              {"to_private", false},
+                        {"open_holding", open_holding}};
+        if (open_holding) {
+            // The token's definition, from the escrow holding the schedule is paid from.
+            const json decoded = takeFfi(veilvest_decode_schedule(stateHex.c_str(), now->second));
+            if (!ffiOk(decoded)) return publicError(ffiError(decoded));
+            const json& schedule = decoded["schedule"];
+            const json ids = takeFfi(veilvest_schedule_ids(d->vesting.c_str(),
+                                                           schedule.value("creator", "").c_str(),
+                                                           schedule.value("batch", uint64_t(0)), 0));
+            if (!ffiOk(ids)) return publicError(ffiError(ids));
+            const auto definition = definitionOf(ids.value("escrow", ""), *d, error);
+            if (!definition) return publicError(error);
+            request["definition"] = *definition;
+        }
+        const json plan = takeFfi(veilvest_plan_claim(request.dump().c_str()));
+        if (!ffiOk(plan)) return publicError(ffiError(plan));
+        LogosMap result = publicOk();
+        result["amount"] = plan["amount"];
+        return sendPublicPlan(plan, *d, result);
+    });
+}
+
+LogosMap VeilvestModuleImpl::cancel(const std::string& authority_name, const std::string& schedule_id,
+                                    int64_t until_ms) {
+    return guarded([&]() -> LogosMap {
+        std::lock_guard send(m_sendMutex);
+        if (until_ms < 0) return publicError("invalid_request");
+        std::string error;
+        const Deployment* d = deployment(error);
+        if (d == nullptr) return publicError(error);
+        const auto authority = resolve(authority_name);
+        if (!authority) return publicError("unknown_account");
+        const auto now = clock(error);
+        if (!now) return publicError(error);
+        const auto state = m_session->publicActorState(schedule_id, d->vesting, error);
+        if (!state) return publicError(error);
+        if (state->empty()) return publicError("schedule_not_found");
+        const uint64_t until = until_ms == 0 ? now->second + kDefaultCancelDelayMs : static_cast<uint64_t>(until_ms);
+        const json request = {{"vesting", d->vesting},   {"token", d->token},
+                              {"authority", authority->id}, {"schedule", schedule_id},
+                              {"schedule_state_hex", hex(*state)}, {"until_ms", until}};
+        const json plan = takeFfi(veilvest_plan_cancel(request.dump().c_str()));
+        if (!ffiOk(plan)) return publicError(ffiError(plan));
+        LogosMap result = publicOk();
+        result["until"] = until;
+        result["staysVested"] = plan["stays_vested"];
+        result["refund"] = plan["refund"];
+        return sendPublicPlan(plan, *d, result);
     });
 }

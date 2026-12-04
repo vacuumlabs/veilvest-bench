@@ -2,6 +2,7 @@
 
 #include <memory>
 #include <mutex>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -53,6 +54,25 @@ public:
     /// A private account's token balance, from the wallet's synced state.
     LogosMap privateBalance(const std::string& account);
 
+    /// The next send only simulates (core_ffi's dry run): it returns {dryRun: true, cycles, wireBytes,
+    /// feeAtHead, reserveAtHead, revertReason} and nothing reaches the chain.
+    LogosMap dryRun(bool enabled);
+
+    /// Creates a batch of schedules from `csv` (the bench's schedules format; labels or ids), funded
+    /// from `source`, a public holding of `creator`. An empty `definition` is read from `source`.
+    /// Returns {transactionId, batch, escrow, schedules: [id], receipt}.
+    LogosMap createBatch(const std::string& creator, const std::string& source, const std::string& definition,
+                         const std::string& csv);
+
+    /// Claims `amount` (a number, a decimal string or "all") from a schedule to `to` (empty: the beneficiary's own
+    /// holding), opening the holding first if `open_holding`. Returns {transactionId, amount, receipt}.
+    LogosMap claim(const std::string& beneficiary, const std::string& schedule_id, const nlohmann::json& amount,
+                   const std::string& to, bool open_holding);
+
+    /// Cancels a schedule from `until_ms` (0: ten minutes after the last block's time).
+    /// Returns {transactionId, staysVested, refund, receipt}.
+    LogosMap cancel(const std::string& authority, const std::string& schedule_id, int64_t until_ms);
+
 private:
     struct Resolved {
         std::string id;
@@ -61,8 +81,14 @@ private:
     std::optional<Resolved> resolve(const std::string& account);
     const veilvest::Deployment* deployment(std::string& error);
     std::optional<std::pair<uint64_t, uint64_t>> clock(std::string& error);
+    std::optional<std::string> definitionOf(const std::string& holding, const veilvest::Deployment& d,
+                                            std::string& error);
+    LogosMap sendPublicPlan(const nlohmann::json& plan, const veilvest::Deployment& d, LogosMap result);
 
     std::unique_ptr<veilvest::WalletSession> m_session;
+    // Held from planning to inclusion, so sends never overlap (a second send by the same signer
+    // before the first is included is refused on its nonce) and plans use fresh state.
+    std::mutex m_sendMutex;
     std::mutex m_configMutex;
     std::unique_ptr<veilvest::Deployment> m_deployment;
     std::string m_configError;

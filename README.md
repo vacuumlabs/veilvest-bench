@@ -3,8 +3,9 @@
 A minimal token vesting program for [LEZ](https://github.com/logos-blockchain/logos-execution-zone)
 0.4, with the tests and measurements behind Vacuumlabs' Veilvest proposal for Logos RFP-017.
 
-It is a design check and not the product. It has no SDK, CLI or app, no transfer of roles, one error
-code for every malformed schedule, and no audit.
+It is a design check and not the product. It has no SDK, no transfer of roles, one error code for
+every malformed schedule, and no audit. A Logos client preview, a core module and a UI app that run
+every flow on the public testnet, is in [`logos/`](logos/README.md).
 
 ## What it shows
 
@@ -19,6 +20,9 @@ code for every malformed schedule, and no audit.
 - **It runs on the public LEZ testnet.** Both programs deployed and a batch, a public claim, a cancel
   and two private claims with real proofs settled there on 2026-12-03
   ([`testnet/README.md`](testnet/README.md#on-the-public-testnet-2026-12-03)).
+- **A Logos app drives it.** A batch, a public claim, a private claim to a one-time address with a
+  real proof and a cancel with its refund, sent from a Logos UI app through LEZ v0.4.1's unmodified
+  wallet library on 2026-12-04 ([`logos/README.md`](logos/README.md#transactions)).
 
 ## Results
 
@@ -44,6 +48,7 @@ counts on another machine may differ slightly.
 | `vendor/token` | LEZ's token program from `lez-programs`, with only its LEZ pin changed (below) |
 | `faults.py` | Puts each fault into a copy of the bench and runs the tests |
 | `testnet` | A deploy script and a demo client for a LEZ chain, and the public testnet run |
+| `logos` | A Logos core module and UI app for the testnet deployment, with their transactions |
 
 The tests use LEZ's own public execution, privacy circuit and settlement. They have no sequencer, no
 network and no fees.

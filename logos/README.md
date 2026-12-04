@@ -1,0 +1,115 @@
+# Veilvest on Logos: a client preview
+
+The design proposed for RFP-017, running. This directory holds a Logos core module and a Logos UI app
+that drive the bench's vesting program on the public LEZ v0.4.1 testnet: creating a batch of
+schedules, claiming to a public account, claiming to a private account through a one-time address
+with a real proof made on the user's machine, and cancelling with a refund. It was built after the
+proposal was filed, to show the design working end to end. It is a preview and not the deliverable:
+it has no audit and no SDK, its interface is a demo, and it covers part of the proposal's features
+(below).
+
+Every transaction listed at the end was sent from the app, and each can be checked on the testnet
+with the RPC command next to it.
+
+## What is here
+
+| Path | What it is | In the proposal |
+|---|---|---|
+| `module/ffi` | `veilvest_ffi`, Rust with a C interface and no I/O. Plans a create, claim or cancel with the bench's own `vesting_core`: the message, and a description of every account the transaction touches (signers, the batch escrow and the schedules as program-derived accounts, the one-time address of a private claim). Also parses schedule CSVs and decodes schedules, holdings and the clock. | The SDK's transaction building (§10), with the program's own accrual code (§4) |
+| `module` | `veilvest_module`, a Logos core module (C++, Qt-free). Owns one wallet handle of LEZ's wallet library (`core_ffi`), turns the descriptions into `core_ffi` account mentions, sends, waits for inclusion and reads the receipt over JSON-RPC. Methods: `connect`, `accounts`, `programInfo`, `chainTime`, `inspectSchedule`, `listSchedules`, `tokenBalance`, `privateBalance`, `dryRun`, `createBatch`, `claim`, `cancel`. Every method returns `status` and a stable `error` code. | `vesting_module` (§10) |
+| `app` | `veilvest_ui`, a Logos UI app (QML view, C++ backend running as a module). Beneficiary side: schedules, vested and claimable amounts, private balances, public claim, private claim. Creator side: a batch from CSV with a dry-run preview, the creator's schedules, cancel with the split shown first. Every send goes through a confirmation naming the amount, recipient and fee payer, with the dry-run fee. | The mini-app's recipient and creator views and the claim summary (§10, U.2, U.4) |
+| `deployment` | `deployment.json` and both program binaries of testnet deployment `20261203-212809`. The module checks each binary's image id against `deployment.json` before it sends; on a mismatch it refuses to work. | |
+
+The private claim works as in the proposal's §5: the beneficiary's public account signs and pays the
+fee, the schedule pays a fresh one-time address of the beneficiary's private account, and the private
+account's id is never published. In the run below, the one-time address appears twice in the raw
+transaction (235,994 bytes) and the private account's id does not appear at all; the private balance
+went from 90,000 to 94,000 after the wallet synced.
+
+A cancel sends the split time its preview showed (ten minutes after the last block), so the refund
+equals the preview. In the run below the funding holding's balance, read over RPC, rose by exactly
+the 9,003 previewed.
+
+## Built on
+
+Official, unmodified releases only: LEZ
+[`v0.4.1`](https://github.com/logos-blockchain/logos-execution-zone/tree/347821138182b9daf09b5a8472ef003d959f51b2)
+and its `core_ffi`, [`logos-module-builder`](https://github.com/logos-co/logos-module-builder/tree/5f74cdb3cecacde054c68d72fcc0d2cfe2195900),
+and Logos Basecamp as that builder pins it. Nothing from Logos is patched, forked or vendored.
+
+Sends go through LEZ v0.4.1's wallet library (`core_ffi`) directly, because `lez_core` 0.8.0's
+generic sends do not yet sign or describe program-derived accounts (see
+[logos-blockchain/logos-execution-zone-module PR 76](https://github.com/logos-blockchain/logos-execution-zone-module/pull/76)).
+The module therefore opens the wallet itself, and the app runs alone in Basecamp rather than next
+to a `lez_core` that holds the same wallet.
+
+## Running it
+
+Needs Nix with flakes, a LEZ v0.4.1 wallet (`LEE_WALLET_HOME_DIR`, default `~/.lee/wallet`), and
+for private claims RISC Zero's `r0vm` 3.1.0. The first build compiles `core_ffi` and Basecamp and
+takes a long time.
+
+```
+cd logos/app
+export VEILVEST_DEPLOYMENT=$PWD/../deployment/deployment.json
+export RISC0_SERVER_PATH=$HOME/.risc0/extensions/v3.1.0-cargo-risczero-x86_64-unknown-linux-gnu/r0vm
+nix run .        # the app alone in Logos Basecamp
+```
+
+Connect asks for the wallet's password; left empty, the module reads `LEE_WALLET_PASSWORD`. The
+password is not logged or stored. Do not run the `wallet` CLI or the bench's `testnet` client on the
+same wallet while the app is connected.
+
+Read-only use needs no funds: schedules, vested and claimable amounts, balances and every preview
+(a dry run sends nothing). Sends need public accounts with native tokens for fees: the creator pays
+for a batch (about 1.3M for three schedules) and a cancel (about 0.5M), the beneficiary for a public
+claim (about 0.5M) and a private claim (about 5.6M). A private claim is proven on the machine:
+about 9 GiB of memory, a few minutes on a desktop CPU. `RISC0_DEV_MODE` must not be set.
+
+Tests, none of which touch the network:
+
+```
+cargo test -p veilvest_ffi                     # from the bench root
+cd logos/module && nix build .#unit-tests -L    # the module, with core_ffi mocked
+```
+
+## What it does not do
+
+- No audit. The program is the bench's, deployed immutable; nothing here changes it.
+- No SDK, CLI or catalogue package: the module is the only programmatic interface.
+- One token and one deployment, from `deployment.json`.
+- None of the proposal's role transfers, milestone schedules and signalling, conversion to
+  non-cancelable, schedule history or events.
+- The app lists only schedules where a wallet account is the creator or the beneficiary.
+- No funding flow: accounts are funded with the `wallet` CLI.
+
+## Transactions
+
+Sent from the app on 2026-12-04, LEZ v0.4.1 public testnet, deployment `20261203-212809`. Every
+receipt shows `success: true`. Fees are in native base units.
+
+| What | Hash | Block | Fee |
+|---|---|---|---|
+| Create batch 2 (three schedules) from the example CSV | `6b7bfc868fc66dafeb8a85256365c22732e4aeec5f0a81a09901ca14e470c752` | 4612 | 1,322,984 |
+| Public claim, 2,000 from `Ck1Z19…FF18` to vv-bob's holding | `adbf27419afdd7eb5aa0ae5cee4c26846bf1e523d33adbcc696826c526b6173d` | 4615 | 518,976 |
+| Private claim, 4,000 from `2vLwLS…kkKT` to one-time address `1kmzGPooikAs8oNzTGRo7uJCwFSV6DJ1UXaDqjMmzt4` | `1cb2b7e97e5198d0a9266510c90a407e4e46709581100716e4c3ecfc2a506503` | 4621 | 5,571,680 |
+| Cancel `Ck1Z19…FF18`: 20,997 stays vested, 9,003 refunded | `c973df3f1b267e7888637107ffc356f54d22d980fc9b719b74eface9967e021c` | 4624 | 513,384 |
+
+Earlier sends through the module and the app, while they were built:
+
+| What | Hash | Block | Fee |
+|---|---|---|---|
+| Public claim, 10,000 (module) | `909d54ae1c26f15c3421e2117086db21aea1658a371ec61dffc73190737f4e40` | 4400 | 508,968 |
+| Private claim, 10,000 to `25dkhYWFWnMyAFehgrgAVGy5hKW8RBXVKARTPUKT7t7j` (module) | `139b299d485d1b1dd22a95974bcd6f48ad71dd05bd051e759d872e9723bb6e6c` | 4424 | 5,561,168 |
+| Public claim, 490,000 (app) | `bc4f7de17cb75b01204535d9d73a99756d9e92d5c2ec01fd6ce7509bd18e5d55` | 4442 | 508,968 |
+| Create batch 1 (app) | `69a34f0cb9a799a015ab3a026ed925b808a1b50cb9c4d26557b08f6bdfeb0e4b` | 4565 | 1,322,984 |
+| Cancel `9zdHKU…6JPy`: 13,000 stays vested, 7,000 refunded (app) | `b71eefd0405582344eb2d2c65c5a7d5e43ff39c54e35d72869e3bf1c7a078901` | 4568 | 513,232 |
+
+To check a receipt:
+
+```
+curl -s https://testnet.lez.logos.co/ -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"getTransactionReceipt","params":["<hash>"]}'
+```
+
+`getTransaction` with the same parameter returns the transaction (Borsh, base64) and its block.

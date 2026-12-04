@@ -92,13 +92,7 @@ Rectangle {
             currentIndex: tabs.currentIndex
 
             BeneficiaryPage { backend: root.ready ? root.backend : null }
-            Item {
-                Text {
-                    anchors.centerIn: parent
-                    text: qsTr("Creator side: next")
-                    color: theme.textSecondary
-                }
-            }
+            CreatorPage { backend: root.ready ? root.backend : null }
         }
     }
 

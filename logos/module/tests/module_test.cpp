@@ -295,3 +295,16 @@ LOGOS_TEST(claim_private_refused_on_config_mismatch) {
     LOGOS_ASSERT_TRUE(mock::state().privateSends.empty());
     LOGOS_ASSERT_TRUE(mock::state().feeCalls.empty());
 }
+
+LOGOS_TEST(dry_run_flag_does_not_outlive_a_refused_plan) {
+    VeilvestModuleImpl module;
+    setUp(module);
+    module.dryRun(true);
+    mock::state().ffi["veilvest_plan_claim"] = R"({"status":"error","error":"exceeds_claimable"})";
+    module.claim("vv-bob", S1, json("99999999"), "", false);
+    // The next send is real.
+    mock::state().ffi["veilvest_plan_claim"] = publicClaimPlan();
+    const auto result = module.claim("vv-bob", S1, json(10000), "", false);
+    LOGOS_ASSERT_FALSE(result["dryRun"].get<bool>());
+    LOGOS_ASSERT_EQ(mock::state().polls, 1);
+}

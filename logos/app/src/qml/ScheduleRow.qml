@@ -25,6 +25,11 @@ Rectangle {
     border.color: theme.border
     implicitHeight: layout.implicitHeight + 28
 
+    // The amount typed, or everything claimable now, as an exact number (never an implicit "all").
+    function chosenAmount() {
+        return amountField.text.length ? amountField.text.replace(/^0+(?=\d)/, "") : String(entry.claimable);
+    }
+
     function shapeText() {
         const shape = s.shape || {};
         if (shape.kind === "linear") return qsTr("Linear %1 → %2").arg(theme.time(shape.start)).arg(theme.time(shape.end));
@@ -108,8 +113,8 @@ Rectangle {
             visible: row.claimable
             TextField {
                 id: amountField
-                Layout.preferredWidth: 140
-                placeholderText: qsTr("all (%1)").arg(theme.amount(entry.claimable))
+                Layout.preferredWidth: 170
+                placeholderText: qsTr("all: %1").arg(theme.amount(entry.claimable))
                 validator: RegularExpressionValidator { regularExpression: /[0-9]*/ }
                 color: theme.text
                 placeholderTextColor: theme.textSecondary
@@ -118,7 +123,7 @@ Rectangle {
             Button {
                 text: qsTr("Claim")
                 enabled: row.sendsEnabled
-                onClicked: row.claimPublic(amountField.text.length ? amountField.text : "all", false)
+                onClicked: row.claimPublic(row.chosenAmount(), false)
             }
             Item { width: 12 }
             ComboBox {
@@ -132,8 +137,7 @@ Rectangle {
                 visible: row.privateAccounts.length > 0
                 enabled: row.sendsEnabled
                 palette.button: theme.privateAccent
-                onClicked: row.claimPrivate(amountField.text.length ? amountField.text : "all",
-                                            row.privateAccounts[privateTarget.currentIndex].id, false)
+                onClicked: row.claimPrivate(row.chosenAmount(), row.privateAccounts[privateTarget.currentIndex].id, false)
             }
             Item { Layout.fillWidth: true }
         }

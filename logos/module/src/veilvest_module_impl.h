@@ -54,7 +54,8 @@ public:
     /// A private account's token balance, from the wallet's synced state.
     LogosMap privateBalance(const std::string& account);
 
-    /// The next send only simulates (core_ffi's dry run): it returns {dryRun: true, cycles, wireBytes,
+    /// The next send method only simulates (core_ffi's dry run), and only that one, even if it is
+    /// refused before sending: it returns {dryRun: true, cycles, wireBytes,
     /// feeAtHead, reserveAtHead, revertReason} and nothing reaches the chain.
     LogosMap dryRun(bool enabled);
 

@@ -16,16 +16,38 @@ Item {
     readonly property var privateAccounts: accounts.filter(a => !a.isPublic)
         .sort((a, b) => (b.labels && b.labels.length ? 1 : 0) - (a.labels && a.labels.length ? 1 : 0))
         .map(a => ({ id: a.id, label: (a.labels && a.labels.length ? a.labels[0] : theme.shortId(a.id)) }))
+    readonly property var lastTx: backend && backend.lastTxJson.length ? JSON.parse(backend.lastTxJson) : null
+    readonly property var preview: backend && backend.previewJson.length ? JSON.parse(backend.previewJson) : null
+
+    // The claim awaiting confirmation.
+    property var pending: null
 
     function labelOf(id) {
         const found = accounts.find(a => a.id === id);
         return found && found.labels && found.labels.length ? found.labels[0] : theme.shortId(id);
     }
-    readonly property var lastTx: backend && backend.lastTxJson.length ? JSON.parse(backend.lastTxJson) : null
-    readonly property bool proving: backend && backend.busy && backend.progressStage === "proving"
-    readonly property bool submitting: backend && backend.busy && backend.progressStage === "submitting"
 
-    function holdingFor(beneficiary) { return beneficiary; }  // the beneficiary's own public holding
+    function askClaim(entry, amount, privateAccount) {
+        const isPrivate = privateAccount !== "";
+        const beneficiary = entry.schedule.beneficiary;
+        page.pending = { entry: entry, amount: amount, privateAccount: privateAccount };
+        confirm.title = isPrivate ? qsTr("Claim privately") : qsTr("Claim");
+        confirm.lines = [
+            [qsTr("Schedule"), entry.id],
+            [qsTr("Amount"), theme.amount(amount)],
+            [qsTr("To"), isPrivate ? qsTr("a fresh one-time address of %1").arg(labelOf(privateAccount))
+                                   : qsTr("%1's public holding").arg(labelOf(beneficiary))],
+            [qsTr("Signed and paid by"), labelOf(beneficiary) + qsTr(" (public)")]
+        ];
+        confirm.previewKind = isPrivate ? "" : "claim_public";
+        confirm.note = isPrivate
+            ? qsTr("Proven on this machine (a few minutes, about 9 GiB of memory) before it is sent. The fee is about 5.6M, paid in the clear by the beneficiary. The claim pays a fresh one-time address; your private account's id is never published.")
+            : "";
+        confirm.confirmText = isPrivate ? qsTr("Prove and send") : qsTr("Send claim");
+        confirm.accent = isPrivate ? theme.privateAccent : theme.accent;
+        if (!isPrivate) backend.previewClaim(entry.id, beneficiary, amount, beneficiary);
+        confirm.open();
+    }
 
     ScrollView {
         anchors.fill: parent
@@ -46,49 +68,7 @@ Item {
                 }
             }
 
-            // A send in progress.
-            Rectangle {
-                Layout.fillWidth: true
-                visible: page.proving || page.submitting
-                color: theme.surface
-                radius: 8
-                border.color: page.proving ? theme.privateAccent : theme.accent
-                implicitHeight: progressColumn.implicitHeight + 28
-                ColumnLayout {
-                    id: progressColumn
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 6
-                    RowLayout {
-                        BusyIndicator { running: parent.visible; implicitWidth: 28; implicitHeight: 28 }
-                        Text {
-                            text: page.proving ? qsTr("Claim privately — proving and submitting on this machine")
-                                               : qsTr("Submitting and waiting for the block")
-                            color: theme.text
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
-                        }
-                        Item { Layout.fillWidth: true }
-                        Text {
-                            text: {
-                                const t = page.backend ? page.backend.progressSeconds : 0;
-                                return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
-                            }
-                            color: theme.textSecondary
-                            font.pixelSize: 14
-                            font.family: "monospace"
-                        }
-                    }
-                    Text {
-                        visible: page.proving
-                        Layout.fillWidth: true
-                        wrapMode: Text.WordWrap
-                        text: qsTr("The claim pays a fresh one-time address; your private account's id is never published.")
-                        color: theme.textSecondary
-                        font.pixelSize: 12
-                    }
-                }
-            }
+            SendProgress { Layout.fillWidth: true; backend: page.backend }
 
             Text {
                 visible: page.backend && !page.backend.busy && page.backend.progressStage === "error"
@@ -99,7 +79,7 @@ Item {
 
             TxResult {
                 Layout.fillWidth: true
-                tx: page.lastTx
+                tx: page.lastTx && (page.lastTx.kind === "claim_public" || page.lastTx.kind === "claim_private") ? page.lastTx : null
             }
 
             Text {
@@ -118,12 +98,25 @@ Item {
                     beneficiaryLabel: page.labelOf(modelData.schedule.beneficiary)
                     privateAccounts: page.privateAccounts
                     sendsEnabled: page.backend && page.backend.connected && !page.backend.busy
-                    onClaimPublic: (amount, openHolding) => page.backend.claimPublic(
-                        modelData.id, modelData.schedule.beneficiary, amount, page.holdingFor(modelData.schedule.beneficiary), openHolding)
-                    onClaimPrivate: (amount, privateAccount, openHolding) => page.backend.claimPrivate(
-                        modelData.id, modelData.schedule.beneficiary, amount, privateAccount, openHolding)
+                    onClaimPublic: (amount, openHolding) => page.askClaim(modelData, amount, "")
+                    onClaimPrivate: (amount, privateAccount, openHolding) => page.askClaim(modelData, amount, privateAccount)
                 }
             }
         }
+    }
+
+    ConfirmDialog {
+        id: confirm
+        preview: page.preview
+        onConfirmed: {
+            const p = page.pending;
+            const beneficiary = p.entry.schedule.beneficiary;
+            if (p.privateAccount !== "")
+                page.backend.claimPrivate(p.entry.id, beneficiary, p.amount, p.privateAccount, false);
+            else
+                page.backend.claimPublic(p.entry.id, beneficiary, p.amount, beneficiary, false);
+            page.pending = null;
+        }
+        onClosed: if (page.backend) page.backend.clearPreview()
     }
 }

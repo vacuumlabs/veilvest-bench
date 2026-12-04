@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QTimer>
 #include <QVariantMap>
 
@@ -21,7 +23,16 @@ public:
     void claimPrivate(QString schedule, QString beneficiary, QString amount, QString privateAccount,
                       bool openHolding) override;
 
+    void previewClaim(QString schedule, QString beneficiary, QString amount, QString holding) override;
+    void previewBatch(QString creator, QString source, QString csv) override;
+    void previewCancel(QString schedule, QString authority) override;
+    void createBatch(QString creator, QString source, QString csv) override;
+    void cancel(QString schedule, QString authority, qlonglong untilMs) override;
+    void clearPreview() override;
+
 private:
+    // Runs `send` with the module's dry run on; the outcome becomes previewJson.
+    void preview(const QString& kind, std::function<void(std::function<void(QVariantMap)>)> send);
     bool beginSend(const QString& stage);
     void finishSend(const QString& kind, QVariantMap result);
     void refreshPrivateBalances(const QVariantList& accounts);

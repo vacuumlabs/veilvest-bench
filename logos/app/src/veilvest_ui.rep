@@ -15,6 +15,11 @@ class VeilvestUi
     PROP(QString accountsJson="[]" READONLY)
     // Schedules whose beneficiary is a wallet account: [{id, batch, schedule, vested, claimable}].
     PROP(QString beneficiarySchedulesJson="[]" READONLY)
+    // Schedules whose creator is a wallet account (same shape).
+    PROP(QString creatorSchedulesJson="[]" READONLY)
+    // The last preview (a dry run, nothing sent): {kind, ...the send's fields, cycles, feeAtHead,
+    // revertReason}, or {kind, error} when it would be refused.
+    PROP(QString previewJson="" READONLY)
     // Private balances of the wallet's private accounts: {id: balance}.
     PROP(QString privateBalancesJson="{}" READONLY)
     // The last send: {kind, transactionId, amount, oneTimeAddress?, receipt{block, blockTime, feeBase,...}}.
@@ -28,4 +33,15 @@ class VeilvestUi
     SLOT(void refresh())
     SLOT(void claimPublic(QString schedule, QString beneficiary, QString amount, QString holding, bool openHolding))
     SLOT(void claimPrivate(QString schedule, QString beneficiary, QString amount, QString privateAccount, bool openHolding))
+
+    // Dry runs: the module plans and simulates, nothing reaches the chain. A private claim has no
+    // preview (simulating it proves it, minutes of work).
+    SLOT(void previewClaim(QString schedule, QString beneficiary, QString amount, QString holding))
+    SLOT(void previewBatch(QString creator, QString source, QString csv))
+    SLOT(void previewCancel(QString schedule, QString authority))
+
+    // Creator side. cancel takes the preview's split time, so the refund is the one previewed.
+    SLOT(void createBatch(QString creator, QString source, QString csv))
+    SLOT(void cancel(QString schedule, QString authority, qlonglong untilMs))
+    SLOT(void clearPreview())
 }

@@ -313,6 +313,12 @@ namespace {
 
 constexpr uint64_t kDefaultCancelDelayMs = 600000;
 
+/// dryRun(true) applies to the next send method only, whether it sends or is refused first.
+struct DryRunOnce {
+    WalletSession& session;
+    ~DryRunOnce() { session.setDryRun(false); }
+};
+
 std::vector<uint8_t> fromHex(const std::string& text) {
     std::vector<uint8_t> out;
     if (text.size() % 2 != 0) return out;
@@ -442,6 +448,7 @@ LogosMap VeilvestModuleImpl::createBatch(const std::string& creator_name, const 
                                          const std::string& definition_name, const std::string& csv) {
     return guarded([&]() -> LogosMap {
         std::lock_guard send(m_sendMutex);
+        DryRunOnce once{*m_session};
         std::string error;
         const Deployment* d = deployment(error);
         if (d == nullptr) return publicError(error);
@@ -490,6 +497,7 @@ LogosMap VeilvestModuleImpl::claim(const std::string& beneficiary_name, const st
                                    const json& amount, const std::string& to_name, bool open_holding) {
     return guarded([&]() -> LogosMap {
         std::lock_guard send(m_sendMutex);
+        DryRunOnce once{*m_session};
         std::string amountText;
         if (amount.is_number_unsigned() || (amount.is_number_integer() && amount.get<int64_t>() >= 0)) {
             amountText = std::to_string(amount.get<uint64_t>());
@@ -546,6 +554,7 @@ LogosMap VeilvestModuleImpl::cancel(const std::string& authority_name, const std
                                     int64_t until_ms) {
     return guarded([&]() -> LogosMap {
         std::lock_guard send(m_sendMutex);
+        DryRunOnce once{*m_session};
         if (until_ms < 0) return publicError("invalid_request");
         std::string error;
         const Deployment* d = deployment(error);

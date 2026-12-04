@@ -67,6 +67,9 @@ void VeilvestUiBackend::refresh() {
         self->setAccountsJson(toJson(accounts));
         self->refreshPrivateBalances(accounts);
     }, kReadTimeout);
+    module.listSchedulesAsync(QStringLiteral("creator"), [self](QVariantMap result) {
+        if (self && isOk(result)) self->setCreatorSchedulesJson(toJson(result.value("schedules")));
+    }, kReadTimeout);
     module.listSchedulesAsync(QStringLiteral("beneficiary"), [self](QVariantMap result) {
         if (!self) return;
         if (isOk(result)) {
@@ -124,6 +127,7 @@ void VeilvestUiBackend::finishSend(const QString& kind, QVariantMap result) {
 void VeilvestUiBackend::claimPublic(QString schedule, QString beneficiary, QString amount, QString holding,
                                     bool openHolding) {
     if (!beginSend(QStringLiteral("submitting"))) return;
+    setPreviewJson(QString());
     QPointer<VeilvestUiBackend> self(this);
     modules().veilvest_module.claimAsync(beneficiary, schedule, QVariant(amount), holding, openHolding,
                                          [self](QVariantMap result) {
@@ -139,10 +143,81 @@ void VeilvestUiBackend::claimPrivate(QString schedule, QString beneficiary, QStr
         return;
     }
     if (!beginSend(QStringLiteral("proving"))) return;
+    setPreviewJson(QString());
     QPointer<VeilvestUiBackend> self(this);
     modules().veilvest_module.claimAsync(beneficiary, schedule, QVariant(amount), privateAccount, openHolding,
                                          [self](QVariantMap result) {
                                              if (self) self->finishSend(QStringLiteral("claim_private"), result);
                                          },
                                          kSendTimeout);
+}
+
+void VeilvestUiBackend::preview(const QString& kind, std::function<void(std::function<void(QVariantMap)>)> send) {
+    if (!connected() || busy()) return;
+    setBusy(true);
+    setLastError(QString());
+    setPreviewJson(toJson(QVariantMap{{"kind", kind}, {"pending", true}}));
+    QPointer<VeilvestUiBackend> self(this);
+    // The module's dry run applies to its next send method only, even one refused before sending.
+    modules().veilvest_module.dryRunAsync(true, [self, kind, send](QVariantMap armed) {
+        if (!self) return;
+        if (!isOk(armed)) {
+            self->setBusy(false);
+            self->setPreviewJson(toJson(QVariantMap{{"kind", kind}, {"error", errorOf(armed)}}));
+            return;
+        }
+        send([self, kind](QVariantMap result) {
+            if (!self) return;
+            self->setBusy(false);
+            if (!isOk(result)) {
+                self->setPreviewJson(toJson(QVariantMap{{"kind", kind}, {"error", errorOf(result)}}));
+                return;
+            }
+            result.insert("kind", kind);
+            // A dry run that applies has an empty revert reason.
+            if (!result.value("revertReason").toString().isEmpty()) result.insert("error", "would_revert");
+            self->setPreviewJson(toJson(result));
+        });
+    }, kReadTimeout);
+}
+
+void VeilvestUiBackend::clearPreview() {
+    if (!busy()) setPreviewJson(QString());
+}
+
+void VeilvestUiBackend::previewClaim(QString schedule, QString beneficiary, QString amount, QString holding) {
+    preview(QStringLiteral("claim_public"), [this, schedule, beneficiary, amount, holding](auto done) {
+        modules().veilvest_module.claimAsync(beneficiary, schedule, QVariant(amount), holding, false, done,
+                                             kReadTimeout);
+    });
+}
+
+void VeilvestUiBackend::previewBatch(QString creator, QString source, QString csv) {
+    preview(QStringLiteral("create_batch"), [this, creator, source, csv](auto done) {
+        modules().veilvest_module.createBatchAsync(creator, source, QString(), csv, done, kReadTimeout);
+    });
+}
+
+void VeilvestUiBackend::previewCancel(QString schedule, QString authority) {
+    preview(QStringLiteral("cancel"), [this, schedule, authority](auto done) {
+        modules().veilvest_module.cancelAsync(authority, schedule, 0, done, kReadTimeout);
+    });
+}
+
+void VeilvestUiBackend::createBatch(QString creator, QString source, QString csv) {
+    if (!beginSend(QStringLiteral("submitting"))) return;
+    setPreviewJson(QString());
+    QPointer<VeilvestUiBackend> self(this);
+    modules().veilvest_module.createBatchAsync(creator, source, QString(), csv, [self](QVariantMap result) {
+        if (self) self->finishSend(QStringLiteral("create_batch"), result);
+    }, kSendTimeout);
+}
+
+void VeilvestUiBackend::cancel(QString schedule, QString authority, qlonglong untilMs) {
+    if (!beginSend(QStringLiteral("submitting"))) return;
+    setPreviewJson(QString());
+    QPointer<VeilvestUiBackend> self(this);
+    modules().veilvest_module.cancelAsync(authority, schedule, untilMs, [self](QVariantMap result) {
+        if (self) self->finishSend(QStringLiteral("cancel"), result);
+    }, kSendTimeout);
 }

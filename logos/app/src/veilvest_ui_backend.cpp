@@ -102,12 +102,15 @@ bool VeilvestUiBackend::beginSend(const QString& stage) {
     setProgressStage(stage);
     setProgressSeconds(0);
     m_progressTimer.start();
+    m_sendClock.start();
     return true;
 }
 
 void VeilvestUiBackend::finishSend(const QString& kind, QVariantMap result) {
     m_progressTimer.stop();
     setBusy(false);
+    // Proving (for a private claim), submitting and waiting for the block, as the user waited.
+    result.insert("elapsedMs", m_sendClock.elapsed());
     if (isOk(result)) {
         result.insert("kind", kind);
         setLastTxJson(toJson(result));

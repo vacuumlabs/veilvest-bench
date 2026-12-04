@@ -15,6 +15,11 @@ Rectangle {
     implicitHeight: content.implicitHeight + 28
 
     readonly property var receipt: tx && tx.receipt ? tx.receipt : null
+
+    function duration(ms) {
+        const t = Math.round(Number(ms) / 1000);
+        return Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+    }
     readonly property string title: {
         if (!tx) return "";
         switch (tx.kind) {
@@ -50,6 +55,20 @@ Rectangle {
             value: card.receipt && card.receipt.block !== null && card.receipt.block !== undefined
                    ? String(card.receipt.block) + (card.receipt.blockTime ? "  (" + theme.time(card.receipt.blockTime) + ")" : "")
                    : ""
+            visible: value.length > 0
+            Layout.fillWidth: true
+        }
+        CopyField {
+            // As the user waited: from the click that sent it to its result, not sped up.
+            label: qsTr("Time")
+            value: {
+                if (!card.tx || card.tx.elapsedMs === undefined) return "";
+                const t = card.duration(card.tx.elapsedMs);
+                if (!card.receipt) return qsTr("%1 waited, not yet seen in a block").arg(t);
+                return card.tx.kind === "claim_private"
+                    ? qsTr("%1 from Prove and send to inclusion, proving included").arg(t)
+                    : qsTr("%1 from Send to inclusion").arg(t);
+            }
             visible: value.length > 0
             Layout.fillWidth: true
         }

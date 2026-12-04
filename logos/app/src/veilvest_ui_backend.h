@@ -2,6 +2,7 @@
 
 #include <functional>
 
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QVariantMap>
 
@@ -38,4 +39,5 @@ private:
     void refreshPrivateBalances(const QVariantList& accounts);
 
     QTimer m_progressTimer;
+    QElapsedTimer m_sendClock;  // from the click that started a send to its result
 };

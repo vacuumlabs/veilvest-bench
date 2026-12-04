@@ -1,0 +1,35 @@
+{
+  "name": "veilvest_module",
+  "display_name": "Veilvest",
+  "version": "0.1.0",
+  "description": "Logos core module for the Veilvest token vesting program on LEZ (preview)",
+  "author": "Vacuumlabs",
+  "type": "core",
+  "category": "vesting",
+  "interface": "universal",
+  "codegen": {
+    "impl_header": "src/veilvest_module_impl.h",
+    "impl_class": "VeilvestModuleImpl"
+  },
+  "main": "veilvest_module_plugin",
+  "dependencies": [],
+  "capabilities": [],
+  "include": [],
+
+  "nix": {
+    "packages": {
+      "build": ["curl"],
+      "runtime": ["nlohmann_json", "curl"]
+    },
+    "external_libraries": [
+      { "name": "core_ffi" },
+      { "name": "veilvest_ffi" }
+    ],
+    "cmake": {
+      "find_packages": ["CURL"],
+      "extra_sources": [],
+      "extra_include_dirs": [],
+      "extra_link_libraries": ["CURL::libcurl"]
+    }
+  }
+}
